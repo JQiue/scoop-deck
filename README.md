@@ -94,7 +94,7 @@ Windows SmartScreen may warn; continue only after the hash matches.
 
 ## Development
 
-Building requires Rust 1.85+ with the MSVC toolchain and nsh 0.7.1+.
+Building requires Rust 1.85+ with the MSVC toolchain and nsh 0.8.0+.
 
 | Command | Description |
 | --- | --- |
@@ -102,7 +102,7 @@ Building requires Rust 1.85+ with the MSVC toolchain and nsh 0.7.1+.
 | `nsh check` | TypeScript typecheck and `cargo check`; regenerates `.nsh/` types and host crates. |
 | `nsh test` | Rust unit tests and the headless `ui/App.test.tsx` suite. |
 | `nsh package --target windows` | Package the Windows app under `.nsh\out`. |
-| `nsh add nsh-omarchy` / `nsh upgrade` | Install or upgrade the nshm dependency in `nsh.json`. |
+| `nsh add nsh-omarchy@0.3.0` | Install the pinned nshm dependency in `nsh.json`. |
 | `cargo fmt` | Format Rust code. |
 
 Tests that use the network, real Scoop cache, or desktop dialogs are ignored by default:

@@ -9,7 +9,7 @@ Windows-only Scoop package manager UI. TSX (nsh) for the UI, Rust for anything t
 - `nsh test` — Rust unit tests + headless `ui/App.test.tsx`. UI tests mock `scoop-deck/native`, so no local Scoop install or bucket is needed.
 - Ignored tests (real Scoop cache / desktop / network):
   `cargo test --manifest-path .nsh\rust\Cargo.toml -p scoop-deck -- --ignored`
-- `nsh add nsh-omarchy` — installs/locks the component nshm (`nsh.json` `dependencies`, `nsh.lock`). Commit both changes.
+- `nsh add nsh-omarchy@0.3.0` — installs/locks the component nshm (`nsh.json` `dependencies`, `nsh.lock`). Commit both changes.
 - `nsh package --target windows` — writes `.nsh\out\ScoopDeck.zip` (and a directory). An Inno Setup installer is added only when Inno Setup is installed; a local installer failure does not invalidate the zip.
 - `cargo fmt` before finishing Rust edits; `nsh check` does not format.
 - `python scripts/mock-scoop.py` — in-memory URL-manifest mock server for download testing: serves `/<app>.json` and generated zips at a fixed `RATE_KIB`/`DEFAULT_SIZE`. No subcommands, no state files; apps start at 0.1.0.
@@ -19,7 +19,7 @@ Windows-only Scoop package manager UI. TSX (nsh) for the UI, Rust for anything t
 - Develop on `dev`; release on `main`. Version tags (`v*`) must point to a commit on `main`; the release workflow rejects tags elsewhere.
 - CI runs on PRs, pushes to `main`, manual dispatch, and one nightly run on `dev` — not on every `dev` push. README/LICENSE/`docs/` changes are skipped.
 - CI uses `nsh check` + `nsh test`; release packaging runs the full build.
-- CI pins nsh `0.7.1` in `.github/workflows/ci.yml`; bump it together with `nsh-core`/`nsh-omarchy`.
+- CI pins nsh `0.8.0` in `.github/workflows/ci.yml`; bump it together with `nsh-core`/`nsh-omarchy`. `nsh add` does not bump the direct `nsh-core` dependency in `Cargo.toml`.
 - Release workflow checks `nsh.json` version == tag, packages, generates `scoop-deck.json` with the zip hash, and uploads zip + manifest. Do not commit a static manifest hash.
 - Release artifacts are the portable `ScoopDeck.zip` and generated `scoop-deck.json`; no installer is currently guaranteed.
 - Default GitHub branch is `dev`; `main` is the release branch.
@@ -43,7 +43,7 @@ Windows-only Scoop package manager UI. TSX (nsh) for the UI, Rust for anything t
 
 ## nsh / Omarchy rules
 
-- nsh 0.7 nshm: install `nsh-omarchy` with `nsh add`. Do not vendor it or add a `register_components` bridge; components are registered by their own `nsh-omarchy` native module.
+- nsh 0.8 nshm: install `nsh-omarchy@0.3.0` with `nsh add nsh-omarchy@0.3.0`. Do not vendor it or add a `register_components` bridge; components are registered by their own `nsh-omarchy` native module.
 - Import Omarchy controls through `./omarchy`, which re-exports from `"nsh-omarchy"`.
 - Use `notify()` (backed by `ui/toast.tsx`) for transient feedback and `confirm()` from `ui/confirm.tsx` for confirmations. Do not use `nsh-omarchy`'s `Toaster`/`toast`: its icon is top-aligned and misaligns with multi-line text.
 - Tooltips: use `HintTooltip` (`ui/tooltip.tsx`) for URLs, descriptions and help text so they wrap inside the bubble; Omarchy's `Tooltip` only for short static labels.

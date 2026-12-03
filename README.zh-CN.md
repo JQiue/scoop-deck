@@ -94,7 +94,7 @@ Windows SmartScreen 可能提示风险；确认 hash 一致后再继续。
 
 ## 开发
 
-构建需要 Rust 1.85+、MSVC 工具链和 nsh 0.7.1+。
+构建需要 Rust 1.85+、MSVC 工具链和 nsh 0.8.0+。
 
 | 命令 | 说明 |
 | --- | --- |
@@ -102,7 +102,7 @@ Windows SmartScreen 可能提示风险；确认 hash 一致后再继续。
 | `nsh check` | TypeScript 类型检查和 `cargo check`，并重新生成 `.nsh/` 类型与宿主 crate。 |
 | `nsh test` | Rust 单元测试和无头 `ui/App.test.tsx`。 |
 | `nsh package --target windows` | 打包 Windows 版本，输出到 `.nsh\out`。 |
-| `nsh add nsh-omarchy` / `nsh upgrade` | 安装或升级 `nsh.json` 里的 nshm 依赖。 |
+| `nsh add nsh-omarchy@0.3.0` | 安装 `nsh.json` 里固定的 nshm 依赖。 |
 | `cargo fmt` | 格式化 Rust 代码。 |
 
 会访问网络、真实 Scoop 缓存或桌面对话框的测试默认忽略：

@@ -1,4 +1,7 @@
 use nsh_core::prelude::*;
+// TSX imports nsh-omarchy; referencing it here keeps the nshm linked in the
+// Rust host and silences Cargo's unused-dependency warning.
+use nsh_omarchy as _;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,

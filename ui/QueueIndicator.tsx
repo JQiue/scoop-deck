@@ -156,10 +156,12 @@ export function QueueIndicator() {
       return t("queue.chipFailed", { count: failed() });
     }
 
-    if (percent() != null) {
+    const progress = percent();
+
+    if (progress != null) {
       return t("queue.chipProgress", {
         count: jobs().length,
-        percent: percent(),
+        percent: progress,
       });
     }
 

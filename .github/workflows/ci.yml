@@ -36,13 +36,13 @@ jobs:
       - name: Cache nsh
         uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/nsh-0.7.1
-          key: nsh-0.7.1-windows-x86_64
+          path: ${{ runner.temp }}/nsh-0.8.0
+          key: nsh-0.8.0-windows-x86_64
 
       - name: Install nsh
         shell: pwsh
         run: |
-          $version = "0.7.1"
+          $version = "0.8.0"
           $root = "$env:RUNNER_TEMP\nsh-$version"
           if (-not (Test-Path $root)) {
             $zip = "$env:RUNNER_TEMP\nsh.zip"
@@ -71,7 +71,7 @@ jobs:
 
       - name: Install nshm dependencies
         shell: pwsh
-        run: nsh add nsh-omarchy
+        run: nsh add nsh-omarchy@0.3.0
 
       - name: Typecheck and cargo check
         run: nsh check

@@ -293,6 +293,133 @@ impl Scoop {
         Self::run_scoop_with_progress(&["update", name], name, flag, progress)
     }
 
+    /// 当前进程是否从 `<root>/apps/<name>` 运行（自更新场景）。
+    pub(crate) fn is_self_app(name: &str) -> bool {
+        let Ok(config) = Self::get_scoop_config() else {
+            return false;
+        };
+        let Ok(exe) = std::env::current_exe().and_then(fs::canonicalize) else {
+            return false;
+        };
+        let app_dir = config.root_path.join("apps").join(name);
+        let Ok(app_dir) = fs::canonicalize(app_dir) else {
+            return false;
+        };
+
+        exe.starts_with(app_dir)
+    }
+
+    /// 启动一个脱离当前进程的 PowerShell 助手：等本进程退出后运行
+    /// `scoop update <name>`，成功后重新启动新版本，失败则弹出错误框。
+    /// 这样 Scoop 的“应用仍在运行”检测不会再拦住 ScoopDeck 自身更新。
+    pub(crate) fn spawn_self_update(name: &str) -> Result<(), String> {
+        if !Self::is_self_app(name) {
+            return Err("当前应用不是通过 Scoop 安装并运行的 ScoopDeck".into());
+        }
+
+        let scoop = Self::scoop_shim()
+            .ok_or_else(|| "未找到 Scoop（scoop.cmd），请先安装 Scoop".to_string())?;
+        let config = Self::get_scoop_config()?;
+        let prefix = config.root_path.join("apps").join(name).join("current");
+        let exe = std::env::current_exe().map_err(|error| format!("定位当前程序失败：{error}"))?;
+        let exe_name = exe
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("ScoopDeck.exe")
+            .to_string();
+        let before = Self::installed_version(name).unwrap_or_default();
+        let script = r#"
+$ErrorActionPreference = 'Continue'
+$parentPid = 0
+[void][int]::TryParse($env:SCOOPDECK_UPDATE_PARENT_PID, [ref]$parentPid)
+$scoop = $env:SCOOPDECK_UPDATE_SCOOP
+$name = $env:SCOOPDECK_UPDATE_NAME
+$exeName = $env:SCOOPDECK_UPDATE_EXE_NAME
+$before = $env:SCOOPDECK_UPDATE_BEFORE
+
+function Show-Failure([string]$message) {
+  Add-Type -AssemblyName System.Windows.Forms
+  [void][System.Windows.Forms.MessageBox]::Show($message, 'ScoopDeck update failed', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Error)
+}
+
+try {
+  if ($parentPid -gt 0) {
+    $deadline = (Get-Date).AddSeconds(30)
+    while (Get-Process -Id $parentPid -ErrorAction SilentlyContinue) {
+      if ((Get-Date) -gt $deadline) { break }
+      Start-Sleep -Milliseconds 200
+    }
+  }
+  Start-Sleep -Milliseconds 400
+
+  $lines = & $scoop update $name 2>&1
+  $code = $LASTEXITCODE
+  $out = ($lines | Out-String).Trim()
+
+  $prefix = (& $scoop prefix $name 2>$null | Select-Object -Last 1)
+  if ($prefix) { $prefix = $prefix.Trim() }
+  if (-not $prefix -or -not (Test-Path -LiteralPath $prefix)) { $prefix = $env:SCOOPDECK_UPDATE_PREFIX }
+  $version = ''
+  if ($prefix) {
+    $manifestPath = Join-Path $prefix 'scoop-manifest.json'
+    if (-not (Test-Path -LiteralPath $manifestPath)) { $manifestPath = Join-Path $prefix 'manifest.json' }
+    if (Test-Path -LiteralPath $manifestPath) {
+      try { $version = (Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json).version } catch { }
+    }
+  }
+
+  if ($code -ne 0 -or $out -match 'Running process detected' -or -not $version -or ($before -and $version -eq $before)) {
+    Show-Failure ($(if ($out) { $out } else { "scoop update $name failed with exit code $code" }))
+    exit 1
+  }
+
+  $exe = $env:SCOOPDECK_UPDATE_EXE
+  if ($prefix -and $exeName) {
+    $candidate = Join-Path $prefix $exeName
+    if (Test-Path -LiteralPath $candidate) { $exe = $candidate }
+  }
+  if ($exe -and (Test-Path -LiteralPath $exe)) {
+    Start-Process -FilePath $exe -WorkingDirectory ([System.IO.Path]::GetDirectoryName($exe))
+  } else {
+    Show-Failure "ScoopDeck was updated, but the new executable was not found: $exe"
+    exit 1
+  }
+} catch {
+  Show-Failure $_.Exception.Message
+}
+"#;
+        let encoded = encode_powershell(script);
+        let mut command = Command::new("powershell");
+        command
+            .args([
+                "-NoProfile",
+                "-WindowStyle",
+                "Hidden",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-EncodedCommand",
+            ])
+            .arg(&encoded)
+            .env(
+                "SCOOPDECK_UPDATE_PARENT_PID",
+                std::process::id().to_string(),
+            )
+            .env("SCOOPDECK_UPDATE_SCOOP", &scoop)
+            .env("SCOOPDECK_UPDATE_NAME", name)
+            .env("SCOOPDECK_UPDATE_PREFIX", &prefix)
+            .env("SCOOPDECK_UPDATE_EXE_NAME", &exe_name)
+            .env("SCOOPDECK_UPDATE_EXE", &exe)
+            .env("SCOOPDECK_UPDATE_BEFORE", &before)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        Self::quiet(&mut command);
+        command
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("启动自更新助手失败：{error}"))
+    }
+
     /// Scoop 的交互式百分比只在输出连接到终端时输出；NSH 捕获子进程输出，
     /// 所以改为解析它重定向时打印的 `Downloading <url> (<size>)` 拿到总量，
     /// 再用 Scoop 自己 cache 文件的大小算百分比。
@@ -669,4 +796,34 @@ impl Scoop {
         let repo = config.root_path.join("buckets").join(name);
         Self::run("git", Some(&repo), &["remote", "set-url", "origin", url])
     }
+}
+
+/// PowerShell `-EncodedCommand` 需要 UTF-16LE 字节的 Base64。
+fn encode_powershell(script: &str) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let bytes: Vec<u8> = script
+        .encode_utf16()
+        .flat_map(|unit| unit.to_le_bytes())
+        .collect();
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+
+    for chunk in bytes.chunks(3) {
+        let first = chunk[0];
+        let second = *chunk.get(1).unwrap_or(&0);
+        let third = *chunk.get(2).unwrap_or(&0);
+        out.push(TABLE[(first >> 2) as usize] as char);
+        out.push(TABLE[(((first & 0x03) << 4) | (second >> 4)) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[(((second & 0x0f) << 2) | (third >> 6)) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(third & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+    }
+
+    out
 }

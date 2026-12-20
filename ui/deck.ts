@@ -1,4 +1,5 @@
 import { Clipboard, context, signal } from "nsh";
+import { Application } from "nsh/desktop";
 import { notify as showToast, type ToastKind } from "./toast";
 import { confirm, confirmLive } from "./confirm";
 import {
@@ -105,6 +106,8 @@ export function createDeck() {
   // 启动时先读上次的已安装快照，列表立即出现；随后照常完整刷新。
   let installedCacheChecked = false;
   let installedSnapshotShown = false;
+  /** “全部更新”里包含 ScoopDeck 自身时，等其他应用成功后再退出由助手更新。 */
+  let pendingSelfUpdate: string | null = null;
 
   async function loadInstalled() {
     if (scoopAvailable() !== true) {
@@ -339,8 +342,51 @@ export function createDeck() {
     recentlyDone,
     notify,
     refreshAfterAction,
+    onIdle: ({ failed, cancelled }) => {
+      if (!pendingSelfUpdate) {
+        return;
+      }
+
+      const name = pendingSelfUpdate;
+      pendingSelfUpdate = null;
+
+      if (failed > 0 || cancelled > 0) {
+        notify(t("deck.selfUpdateDeferred"), "warning");
+        return;
+      }
+
+      void runSelfUpdate(name);
+    },
   });
   const { jobOf, enqueue } = queue;
+
+  /** 该应用是否就是当前正在运行的 ScoopDeck 自身。 */
+  async function isSelfUpdate(name: string): Promise<boolean> {
+    try {
+      return await Scoop.isSelf(name);
+    } catch {
+      return false;
+    }
+  }
+
+  function confirmSelfUpdate(name: string): Promise<boolean> {
+    return confirm({
+      title: t("deck.selfUpdateTitle", { name }),
+      description: t("deck.selfUpdateDesc"),
+      actionLabel: t("deck.selfUpdateAction"),
+      cancelLabel: t("common.cancel"),
+    });
+  }
+
+  /** 启动外部更新助手，然后退出当前进程；助手更新完成后会重新启动 ScoopDeck。 */
+  async function runSelfUpdate(name: string) {
+    try {
+      await Scoop.selfUpdate(name);
+      Application.quit();
+    } catch (cause) {
+      error.set(String(cause));
+    }
+  }
 
   /** 预览并确认安装：先算出要下载多少，再弹确认框。 */
   /**
@@ -434,14 +480,30 @@ export function createDeck() {
       return;
     }
 
-    const names = list
+    const selfFlags = await Promise.all(
+      list.map((app) => isSelfUpdate(app.name)),
+    );
+    const selfApp = list.find((_, index) => selfFlags[index]);
+    const others = list.filter((_, index) => !selfFlags[index]);
+
+    // 只有 ScoopDeck 自身：走退出-更新-重启流程。
+    if (selfApp && others.length === 0) {
+      if (await confirmSelfUpdate(selfApp.name)) {
+        await runSelfUpdate(selfApp.name);
+      }
+
+      return;
+    }
+
+    const names = others
       .slice(0, 6)
       .map((app) => app.name)
       .join(t("deck.listSeparator"));
-    const more = list.length > 6 ? t("deck.updateAllMore") : "";
+    const more = others.length > 6 ? t("deck.updateAllMore") : "";
+    const selfNote = selfApp ? ` ${t("deck.selfUpdateAllNote")}` : "";
     const ok = await confirm({
-      title: t("deck.updateAllTitle", { count: list.length }),
-      description: t("deck.updateAllDesc", { names, more }),
+      title: t("deck.updateAllTitle", { count: others.length }),
+      description: t("deck.updateAllDesc", { names, more }) + selfNote,
       actionLabel: t("deck.startUpdate"),
       cancelLabel: t("common.cancel"),
     });
@@ -450,7 +512,11 @@ export function createDeck() {
       return;
     }
 
-    for (const app of list) {
+    if (selfApp) {
+      pendingSelfUpdate = selfApp.name;
+    }
+
+    for (const app of others) {
       enqueue({ name: app.name, kind: "update" });
     }
   }
@@ -458,6 +524,14 @@ export function createDeck() {
   /** 预览并确认更新：确认框立即弹出，下载大小异步填入。 */
   async function updateApp(app: ScoopApp) {
     if (jobOf(app.name, "update")) {
+      return;
+    }
+
+    if (await isSelfUpdate(app.name)) {
+      if (await confirmSelfUpdate(app.name)) {
+        await runSelfUpdate(app.name);
+      }
+
       return;
     }
 

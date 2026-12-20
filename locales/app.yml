@@ -494,6 +494,21 @@ deck.bucketRemoveTitle:
 deck.bucketRemoveDesc:
   en: "Delete the bucket %{name}? Its manifests are removed from this machine; installed packages stay. You can add it again later."
   zh-CN: "确定要删除 bucket %{name} 吗？会从本机移除它的清单，已安装的包不会被卸载；之后可以重新添加。"
+deck.selfUpdateTitle:
+  en: "Update %{name}?"
+  zh-CN: "更新 %{name}？"
+deck.selfUpdateDesc:
+  en: "ScoopDeck needs to close itself to replace its files, then update with Scoop and restart automatically. Running downloads and queued jobs will be interrupted."
+  zh-CN: "更新 ScoopDeck 自身需要先退出应用，由 Scoop 在外部完成更新后自动重新启动；正在进行的下载和排队任务会被中断。"
+deck.selfUpdateAction:
+  en: "Update and restart"
+  zh-CN: "更新并重启"
+deck.selfUpdateAllNote:
+  en: "ScoopDeck itself will update last and restart the app."
+  zh-CN: "其中 ScoopDeck 自身会在最后更新并重启应用。"
+deck.selfUpdateDeferred:
+  en: "ScoopDeck itself was not updated because other updates failed or were cancelled. Update it separately when ready."
+  zh-CN: "其他更新有失败或取消，ScoopDeck 自身未自动更新；稍后可单独更新。"
 
 # Queue notifications
 queue.doneInstall:

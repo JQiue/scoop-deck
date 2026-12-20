@@ -525,6 +525,18 @@ impl Scoop {
         blocking(Self::scoop_shim).await.ok().flatten().is_some()
     }
 
+    /// 当前进程是否属于名为 `name` 的已安装应用（用于识别自更新）。
+    pub async fn is_self(name: String) -> bool {
+        blocking(move || Self::is_self_app(&name))
+            .await
+            .unwrap_or(false)
+    }
+
+    /// 退出当前进程后，由外部 PowerShell 助手执行 `scoop update <name>` 并重新启动应用。
+    pub async fn self_update(name: String) -> Result<(), String> {
+        blocking_coded("update", move || Self::spawn_self_update(&name)).await
+    }
+
     /// `scoop install <name>`，并把 Scoop cache 的实时写入量报告给 TSX。
     pub async fn install(
         name: String,

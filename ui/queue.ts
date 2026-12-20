@@ -12,8 +12,9 @@ export function createQueue(input: {
   recentlyDone: Signal<string | null>;
   notify: (text: string, kind?: ToastKind) => void;
   refreshAfterAction: () => Promise<void>;
+  onIdle?: (result: { failed: number; cancelled: number }) => void;
 }) {
-  const { jobs, error, recentlyDone, notify, refreshAfterAction } = input;
+  const { jobs, error, recentlyDone, notify, refreshAfterAction, onIdle } = input;
   function jobOf(name: string, kind: JobKind): Job | undefined {
     return jobs().find((job) => job.name === name && job.kind === kind);
   }
@@ -38,7 +39,22 @@ export function createQueue(input: {
   }
 
   /** 一批任务的统计，用于最后的汇总提示。 */
-  let batch = { ok: 0, failed: 0, total: 0 };
+  let batch = { ok: 0, failed: 0, cancelled: 0, total: 0 };
+
+  function resetBatch() {
+    batch = { ok: 0, failed: 0, cancelled: 0, total: 0 };
+  }
+
+  /** 队列清空时通知调用方，并结算这一批的失败/取消数量。 */
+  function finishIdle() {
+    if (pendingJobs() !== 0) {
+      return;
+    }
+
+    const result = { failed: batch.failed, cancelled: batch.cancelled };
+    resetBatch();
+    onIdle?.(result);
+  }
 
   /** 加入队列：下载最多 3 个并行，安装严格串行。 */
   function enqueue(job: { name: string; kind: JobKind; url?: string }) {
@@ -47,7 +63,7 @@ export function createQueue(input: {
     }
 
     if (pendingJobs() === 0) {
-      batch = { ok: 0, failed: 0, total: 0 };
+      resetBatch();
     }
 
     prepareNotifications();
@@ -116,6 +132,7 @@ export function createQueue(input: {
       });
     } catch (cause) {
       if (isCancelledError(cause)) {
+        batch.cancelled += 1;
         removeJob(job.name, job.kind);
         notify(t("queue.cancelled", { name: job.name }), "info");
       } else {
@@ -130,6 +147,7 @@ export function createQueue(input: {
     }
 
     schedule();
+    finishIdle();
   }
 
   /** 执行安装/卸载，把进度写进该任务，行内按钮随之变化。 */
@@ -197,6 +215,8 @@ export function createQueue(input: {
         }, 2600);
       } else if (outcome === "failed") {
         batch.failed += 1;
+      } else if (outcome === "cancelled") {
+        batch.cancelled += 1;
       }
 
       // 先刷新列表再移除任务：卸载完成后如果先移除 job，垃圾桶会在
@@ -231,7 +251,7 @@ export function createQueue(input: {
           notifyBackground(message);
         }
 
-        batch = { ok: 0, failed: 0, total: 0 };
+        finishIdle();
       }
     }
   }
@@ -272,7 +292,9 @@ export function createQueue(input: {
 
       // “忽略失败”不是取消，不弹取消提示。
       if (job.status !== "failed") {
+        batch.cancelled += 1;
         notify(t("queue.cancelled", { name }), "info");
+        finishIdle();
       }
 
       return;

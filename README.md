@@ -80,6 +80,7 @@ Windows SmartScreen may warn; continue only after the hash matches.
 - **Catalog cache**: scans every bucket's manifests and caches the result by git `HEAD`, or by directory modification time for non-git buckets.
 - **Prefetch**: resolves the download URL for the target architecture and writes into Scoop's cache using its exact filename rule, `<app>#<version>#<sha256(raw url with fragment)[0..7]><ext>`. It writes `<name>.download`, verifies the manifest hash when available, renames the file, then lets Scoop install or update the package. If any step fails, Scoop downloads the file itself.
 - **Progress**: parses redirected Scoop output for the download total and the Verifying, Extracting, and Finalizing stages while watching the cache file grow.
+- **Self-update**: updating ScoopDeck itself closes the app, runs `scoop update scoop-deck` in an external helper, and restarts the new version automatically. When updating all apps, ScoopDeck itself is updated last and only if the other updates had no failures or cancellations.
 - **Settings writes**: rewrites Scoop's config file with an atomic replace that preserves unknown keys. Only whitelisted flags and text keys are writable.
 
 ### Data and state paths

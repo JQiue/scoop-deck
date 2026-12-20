@@ -83,6 +83,7 @@ Windows-only Scoop package manager UI. TSX (nsh) for the UI, Rust for anything t
 - Settings read/write `%USERPROFILE%\.config\scoop\config.json` directly (atomic, preserve unknown keys); only `FLAG_KEYS`/`TEXT_KEYS` in `src/lib.rs` are writable. `use_sqlite_cache` is intentionally excluded.
 - Downloads run in parallel (`MAX_DOWNLOADS = 3`) but install/uninstall is serial. `CURRENT_CHILD`/`CURRENT_JOB` and per-app flags enforce this.
 - Read both manifest families: `scoop-manifest.json`/`scoop-install.json` and legacy `manifest.json`/`install.json`.
+- Self-update: never run `scoop update` in-process for the running ScoopDeck app; Scoop's running-process check aborts it. `Scoop.isSelf(name)` detects the running app, and `Scoop.selfUpdate(name)` spawns a detached PowerShell helper that waits for the app to exit, runs `scoop update <name>`, verifies the version changed, shows a MessageBox on failure, and restarts the new exe. `updateAll` updates other apps first and only schedules the self-update helper when the batch finishes with no failures or cancellations (`onIdle` from `queue.ts`); otherwise it shows `deck.selfUpdateDeferred`.
 - Cancel only during `preparing`/`downloading`/`waiting`; never kill Scoop in `verifying`/`extracting`/`finalizing`. Uninstall has no cancel.
 - `cleanup_partial` removes incomplete version dirs and `.download` files, never the `current` target.
 - Catalog cache: `%LOCALAPPDATA%\ScoopDeck\catalog.json`, keyed by bucket git HEAD; delete to force a rescan.

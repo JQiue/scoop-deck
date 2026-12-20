@@ -143,7 +143,7 @@ cargo test --manifest-path .nsh\rust\Cargo.toml -p scoop-deck -- --ignored
 
 日常开发在 `dev` 分支；发布时把 `dev` 合并进 `main`，以 `v` 开头的版本标签只在 `main` 上创建。发布流程会检查标签位于 `main`，且版本号与 `nsh.json` 一致，然后发布 Windows 压缩包和生成的 Scoop 清单。
 
-CI 在拉取请求、推送到 `main`、手动触发以及 `dev` 每晚一次的计划任务上运行。只改文档的提交会跳过。
+CI 在拉取请求、推送到 `dev` 和 `main`、以及手动触发时运行，没有定时任务。只改文档的提交会跳过；同一分支或 PR 上的新推送会取消尚未完成的旧运行。
 
 框架注意事项和 Scoop 集成约束见 [AGENTS.md](AGENTS.md)。
 

@@ -9,18 +9,16 @@ on:
       - "LICENSE"
       - "docs/**"
   push:
-    branches: [main]
+    branches: [dev, main]
     paths-ignore:
       - "**.md"
       - "LICENSE"
       - "docs/**"
-  # One nightly run keeps dev tested without a build for every push.
-  # GitHub schedules this on the repository's default branch (currently dev).
-  schedule:
-    - cron: "0 18 * * *"
 
+# Event-driven: no scheduled runs. Newer pushes on the same branch/PR cancel
+# superseded runs so only the latest commit is tested.
 concurrency:
-  group: ci-${{ github.event.pull_request.head.sha || github.sha }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

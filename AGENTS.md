@@ -18,7 +18,7 @@ Windows-only Scoop package manager UI. TSX (nsh) for the UI, Rust for anything t
 ## Branch / CI / release
 
 - Develop on `dev`; release on `main`. Version tags (`v*`) must point to a commit on `main`; the release workflow rejects tags elsewhere.
-- CI runs on PRs, pushes to `main`, manual dispatch, and one nightly run on `dev` — not on every `dev` push. README/LICENSE/`docs/` changes are skipped.
+- CI runs on PRs, pushes to `dev` and `main`, and manual dispatch; there is no scheduled run. README/LICENSE/`docs/` changes are skipped. Concurrency is per ref (`ci-${{ github.ref }}`), so newer pushes cancel superseded runs on the same branch/PR.
 - CI uses `nsh check` + `nsh test`; release packaging runs the full build.
 - CI pins nsh `0.10.1` in `.github/workflows/ci.yml`; the release workflow installs `scoop install nsh@0.10.1` from Scoop's `main` bucket. Bump these together with `nsh-core`/`nsh-omarchy` (nsh-core 0.10 requires Rust 1.97+). `nsh add` does not bump the direct `nsh-core` dependency in `Cargo.toml`.
 - Release workflow checks `nsh.json` version == tag, packages, generates `scoop-deck.json` with the zip hash, and uploads zip + manifest. Do not commit a static manifest hash.

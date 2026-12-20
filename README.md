@@ -143,7 +143,7 @@ cargo test --manifest-path .nsh\rust\Cargo.toml -p scoop-deck -- --ignored
 
 Development happens on `dev`; releases merge `dev` into `main`, and version tags beginning with `v` are created only on `main`. The release workflow verifies that the tag is on `main` and that its version matches `nsh.json`, then publishes the Windows archive with a generated Scoop manifest.
 
-CI runs on pull requests, pushes to `main`, manual dispatch, and one nightly run on `dev`. Docs-only changes are skipped.
+CI runs on pull requests, pushes to `dev` and `main`, and manual dispatch; there are no scheduled runs. Docs-only changes are skipped, and newer pushes on the same branch cancel superseded runs.
 
 For framework caveats and Scoop integration rules, see [AGENTS.md](AGENTS.md).
 

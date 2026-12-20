@@ -1,4 +1,5 @@
-import { Scroll, Text, View } from "nsh";
+import { keymap, Scroll, Text, View } from "nsh";
+import type { InputRef } from "nsh-omarchy";
 import {
   Table,
   TableBody,
@@ -9,6 +10,7 @@ import {
 } from "nsh/base";
 import type { ScoopApp } from "scoop-deck/native";
 import {
+  Badge,
   Button,
   EmptyState,
   IconButton,
@@ -25,7 +27,7 @@ import {
   TextField,
   useCompact,
 } from "./ui";
-import { JobSlot, PreparingButton } from "./JobSlot";
+import { JobSlot } from "./JobSlot";
 import { HintTooltip } from "./tooltip";
 import { TAB_SEARCH, useDeck } from "./deck";
 import { InstalledStatus, isUrlSource } from "./types";
@@ -51,12 +53,19 @@ export function InstalledTab() {
     openDetails,
     hasUpdate,
     jobOf,
-    preparing,
     uninstallApp,
     updateApp,
     emptyText,
   } = useDeck();
   const compact = useCompact();
+  let filterInput: InputRef | null = null;
+
+  keymap.bind("mod+f", () => filterInput?.focus());
+  keymap.bind("escape", () => {
+    if (installedQuery().trim() !== "") {
+      installedQuery.set("");
+    }
+  });
 
   /** URL 清单安装时，来源列显示域名而不是完整地址。 */
   function sourceLabel(app: ScoopApp): string {
@@ -69,37 +78,38 @@ export function InstalledTab() {
     return source || "—";
   }
 
-  /** 表格行和窄屏卡片共用同一组操作。 */
+  /** 表格行和窄屏卡片共用同一组操作：更新在左、删除在右；没有更新时整组不渲染，删除自然左对齐。 */
   function rowActions(app: ScoopApp) {
     return (
-      <View class="flex-row flex-wrap items-center gap-1">
-        <JobSlot name={app.name} kind="update" />
-        <If when={!jobOf(app.name, "update")}>
-          <If when={preparing().includes(app.name)}>
-            <PreparingButton />
-          </If>
-          <If when={!preparing().includes(app.name)}>
-            <If when={hasUpdate(app)}>
+      <View class="w-full flex-row flex-wrap items-center justify-start gap-2">
+        <If when={jobOf(app.name, "update") !== undefined || hasUpdate(app)}>
+          <View class="flex-row items-center gap-1">
+            <JobSlot name={app.name} kind="update" />
+            <If when={!jobOf(app.name, "update")}>
               <IconButton
                 icon="arrow-up"
                 label={t("common.update")}
+                tooltip={<Tooltip label={t("common.update")} />}
                 size="small"
                 variant="default"
                 onPress={() => void updateApp(app)}
               />
             </If>
+          </View>
+        </If>
+        <View class="flex-row items-center gap-1">
+          <JobSlot name={app.name} kind="uninstall" />
+          <If when={!jobOf(app.name, "uninstall")}>
+            <IconButton
+              icon="trash"
+              label={t("common.uninstall")}
+              tooltip={<Tooltip label={t("common.uninstall")} />}
+              size="small"
+              variant="default"
+              onPress={() => void uninstallApp(app.name)}
+            />
           </If>
-        </If>
-        <JobSlot name={app.name} kind="uninstall" />
-        <If when={!jobOf(app.name, "uninstall")}>
-          <IconButton
-            icon="trash"
-            label={t("common.uninstall")}
-            size="small"
-            variant="danger"
-            onPress={() => void uninstallApp(app.name)}
-          />
-        </If>
+        </View>
       </View>
     );
   }
@@ -111,6 +121,9 @@ export function InstalledTab() {
           <View class="flex-row flex-wrap items-center gap-2">
             <TextField
               style={{ width: FIELD_W }}
+              inputRef={(node) => {
+                filterInput = node;
+              }}
               value={installedQuery()}
               placeholder={t("installed.filterPlaceholder")}
               onClear={() => installedQuery.set("")}
@@ -134,7 +147,7 @@ export function InstalledTab() {
                 />
               }
             >
-              <View class="gap-3">
+              <View class="w-[280px] gap-3">
                 <View class="gap-1.5">
                   <Text class={HEAD}>{t("installed.status")}</Text>
                   <View class="flex-row flex-wrap gap-1">
@@ -156,18 +169,20 @@ export function InstalledTab() {
                 </View>
                 <View class="gap-1.5">
                   <Text class={HEAD}>{t("installed.source")}</Text>
-                  <View class="flex-row flex-wrap gap-1">
-                    <Each of={bucketOptions()} key={(option) => option.value}>
-                      {(option) => (
-                        <Toggle
-                          label={option().title}
-                          size="small"
-                          checked={bucketFilter() === option().value}
-                          onChange={() => bucketFilter.set(option().value)}
-                        />
-                      )}
-                    </Each>
-                  </View>
+                  <Scroll style={{ maxHeight: 192 }} contentStyle={{ paddingRight: 4 }}>
+                    <View class="flex-row flex-wrap gap-1">
+                      <Each of={bucketOptions()} key={(option) => option.value}>
+                        {(option) => (
+                          <Toggle
+                            label={option().title}
+                            size="small"
+                            checked={bucketFilter() === option().value}
+                            onChange={() => bucketFilter.set(option().value)}
+                          />
+                        )}
+                      </Each>
+                    </View>
+                  </Scroll>
                 </View>
               </View>
             </Popover>
@@ -205,12 +220,12 @@ export function InstalledTab() {
                 <Each of={listedApps()} key={(app) => app.name}>
                   {(item) => (
                     <TableRow
-                      class={`flex-row items-center gap-3 border-b border-border px-3 py-2 hover:bg-accent active:bg-accent ${recentlyDone() === item().name ? "bg-primary/10" : ""
+                      class={`flex-row items-center gap-3 border-b border-border px-3 py-2 hover:bg-accent active:bg-accent ${recentlyDone() === item().name ? "bg-success/10" : ""
                         }`}
                     >
                       <TableCell class="flex-1">
                         <View
-                          class="active:opacity-60"
+                          class="w-full self-stretch justify-center active:opacity-60"
                           accessibilityLabel={t("installed.viewDetails", {
                             name: item().name,
                           })}
@@ -219,12 +234,24 @@ export function InstalledTab() {
                           }
                           onPress={() => void openDetails(item().name)}
                         >
-                          <Text
-                            class="text-sm font-semibold text-foreground"
-                            style={{ numberOfLines: 1 }}
-                          >
-                            {item().name}
-                          </Text>
+                          <View class="min-w-0 w-full flex-row items-center gap-1.5">
+                            <Text
+                              class="min-w-0 flex-1 text-sm font-semibold text-foreground"
+                              style={{ numberOfLines: 1 }}
+                            >
+                              {item().name}
+                            </Text>
+                            <If when={hasUpdate(item())}>
+                              <View class="shrink-0 self-center">
+                                <Badge
+                                  label={t("installed.updateBadge")}
+                                  variant="primary"
+                                  outline
+                                  size="small"
+                                />
+                              </View>
+                            </If>
+                          </View>
                         </View>
                       </TableCell>
                       <TableCell style={{ flex: 1.3 }} class="overflow-hidden">
@@ -284,7 +311,7 @@ export function InstalledTab() {
             <Each of={listedApps()} key={(app) => app.name}>
               {(item) => (
                 <View
-                  class={`gap-2 ${CARD} p-3 ${recentlyDone() === item().name ? "bg-primary/10" : ""
+                  class={`gap-2 ${CARD} p-3 ${recentlyDone() === item().name ? "bg-success/10" : ""
                     }`}
                 >
                   <View class="flex-row items-start gap-2">
@@ -302,6 +329,16 @@ export function InstalledTab() {
                         {item().name}
                       </Text>
                     </View>
+                    <If when={hasUpdate(item())}>
+                      <View class="shrink-0 self-center">
+                        <Badge
+                          label={t("installed.updateBadge")}
+                          variant="primary"
+                          outline
+                          size="small"
+                        />
+                      </View>
+                    </If>
                     <If when={isUrlSource(item().bucket)}>
                       <View
                         class="shrink-0"

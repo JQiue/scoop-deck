@@ -6,6 +6,7 @@ import {
   View,
   windowSize,
 } from "nsh";
+import type { InputRef } from "nsh-omarchy";
 import { IconButton, Input, Progress } from "./omarchy";
 import { t } from "./i18n";
 import type { Job } from "./types";
@@ -38,6 +39,7 @@ export function TextField(props: {
   style?: StyleProp<ViewStyle>;
   testID?: string;
   accessibilityLabel?: string;
+  inputRef?: (node: InputRef) => void;
   value: string;
   placeholder?: string;
   disabled?: boolean;
@@ -53,6 +55,7 @@ export function TextField(props: {
       <Input
         testID={props.testID}
         accessibilityLabel={props.accessibilityLabel}
+        ref={props.inputRef}
         class={
           props.value !== "" && props.onClear !== undefined
             ? "min-w-0 w-full pr-7"
@@ -113,6 +116,10 @@ export function jobStatusText(job: Job): string {
     case "waiting":
       return t("job.waiting");
     case "downloading":
+      if (job.cancelling) {
+        return t("job.cancelling");
+      }
+
       return job.percent == null
         ? t("job.downloading")
         : t("job.downloadingPercent", {
@@ -121,6 +128,10 @@ export function jobStatusText(job: Job): string {
     case "ready":
       return t("job.ready");
     case "installing":
+      if (job.cancelling) {
+        return t("job.cancelling");
+      }
+
       return job.kind === "uninstall"
         ? t("job.uninstalling")
         : t("job.installing");

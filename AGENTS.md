@@ -33,6 +33,9 @@ Windows-only Scoop package manager UI. TSX (nsh) for the UI, Rust for anything t
 - `ui/filters.ts` / `ui/search.ts` — installed filters and catalog search.
 - `ui/InstalledTab.tsx`, `SearchTab.tsx`, `BucketsTab.tsx`, `SettingsTab.tsx`, `DetailSheet.tsx`, `QueueIndicator.tsx`, `JobSlot.tsx`, `ErrorBanner.tsx`, `ScoopSetup.tsx` — screens/widgets.
 - `ui/omarchy.ts` — central re-export of `nsh-omarchy`; import controls from here.
+- `ui/errors.ts` — parses `scoopdeck:<code>:<detail>` errors and localizes the title.
+- `ui/notifications.ts` — background task notifications (hidden window only); permission requested on enqueue.
+- `ui/trayHint.tsx` — first-close tray explanation dialog.
 - `ui/confirm.tsx` — themed `confirm()` and its `ConfirmHost` (Omarchy `Dialog`); mounted once in `ui/App.tsx`.
 - `ui/toast.tsx` — `notify()` and the bottom-right `ToastHost`; icon, text and close button are vertically centered.
 - `ui/tooltip.tsx` — `HintTooltip` for long or dynamic tooltip text; wraps inside 320pt instead of overflowing the bubble.
@@ -60,7 +63,8 @@ Windows-only Scoop package manager UI. TSX (nsh) for the UI, Rust for anything t
 - Comments stay in Simplified Chinese; identifiers in English. Use `%{name}` placeholders rather than concatenation.
 - Language preference (`system` / `zh-CN` / `en`) is stored under `language.preference`; theme under `theme.preference`.
 - Add new UI text to both languages in the same commit. nsh `t()` has no plural support; use neutral wording or separate keys.
-- Rust-produced errors (Scoop output, `已取消`) remain raw; UI copy is bilingual, but backend error text is not fully localized.
+- Rust-produced errors are wrapped as `scoopdeck:<code>:<detail>` (`coded()` in `src/lib.rs`); `ui/errors.ts` maps `code` to a localized title and `ErrorBanner` keeps the raw detail expandable/copyable. Never translate the cancellation code: `ERR_CANCELLED` is `scoopdeck:cancelled`, checked with `parseError().code`, not by matching UI copy.
+- Background task results (success/failure/batch summary) also call `notifyBackground()` from `ui/notifications.ts` when the main window is hidden; notifications permission is requested when a job is enqueued. Notification press brings the main window back.
 
 ## Testing and responsive checks
 
@@ -87,5 +91,12 @@ Windows-only Scoop package manager UI. TSX (nsh) for the UI, Rust for anything t
 
 - Keep files split by screen/concern; no extra abstractions beyond nsh + local signals.
 - Settings rows: a label that needs explaining carries a small decorative `info` icon whose tooltip holds the text (hover only, not in the Tab order); omit it when the label and control already say it (theme, language, debug). Keep a second line only for live status (last update time, cache path, exported path).
+- Settings sections are a controlled Omarchy `Accordion` (`multiple`); common sections (appearance, download, update) open by default, the rest collapsed, open state stored under `settings.openSections`. Add new sections as `AccordionItem`s.
+- Detail sheet shows core facts first (version, source, installed, update, size, install path) and puts manifest-only fields in the collapsible `Manifest details` section.
+- Keyboard shortcuts: `Ctrl+F` focuses the active page's input (Search/Installed/Buckets), `Ctrl+1..4` switches tabs, `F5` reloads installed/buckets/catalog, `Escape` clears the Search/Installed query (dialogs/popovers handle their own Escape first). Bind with `keymap` from `nsh`; bindings in a component body go away with it.
+- URL manifest installs derive and validate the app name (`manifestUrlName`, letters/digits/`. _ + -`); the URL dialog shows `Will install as <name>` and disables Install until valid. Manifest-sourced `homepage` links only render as links when `isUrlSource()` (http/https) is true.
+- First window close shows `TrayHintHost` (`tray.hintShown` in Storage) with Minimize / Quit; backdrop click and Escape dismiss it and leave the window open, and only Minimize hides to tray. After that closing hides to tray directly. Tray menu still has Quit.
+- Installed row actions: update is on the left, uninstall (trash) on the right; when there is no update job and no update available, the update group is omitted entirely (an empty flex item would add the gap and push the trash icon right). Both icon buttons carry Tooltips and use the neutral variant; danger styling belongs to the confirm dialog.
+- The Update badge in the Installed table/cards sits in a self-center wrapper because Omarchy `Badge` sets `self_start` internally.
 - Windows 10 1809+/11 only; no Node/npm. `nsh` owns build, typecheck, test, package.
 - Docs are English (`README.md`) and Simplified Chinese (`README.zh-CN.md`); keep install/release instructions in sync.

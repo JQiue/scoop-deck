@@ -1,5 +1,5 @@
 import { computed, Scroll, Text, View } from "nsh";
-import { Button, Icon, IconButton, Popover } from "./omarchy";
+import { Button, Icon, IconButton, Popover, Tooltip } from "./omarchy";
 import { jobStatusText } from "./ui";
 import { canCancelJob, useDeck, type Job } from "./deck";
 import { t } from "./i18n";
@@ -95,6 +95,7 @@ function QueueList() {
                       icon="x"
                       size="small"
                       label={t("common.cancel")}
+                      tooltip={<Tooltip label={t("common.cancel")} />}
                       onPress={() => void cancelJob(item().name, item().kind)}
                     />
                   </If>
@@ -180,15 +181,15 @@ export function QueueIndicator() {
             accessible
             accessibilityLabel={text()}
             accessibilityHint={t("queue.open")}
-            class="h-6 flex-row items-center gap-1.5 rounded-(--radius) border border-border bg-background px-2 text-foreground transition-colors hover:bg-muted active:bg-accent focus-visible:border-ring focus-visible:bg-muted"
+            class="h-8 flex-row items-center gap-2 rounded-(--radius) border border-border bg-background px-2.5 text-foreground transition-colors hover:bg-muted active:bg-accent focus-visible:border-ring focus-visible:bg-muted"
           >
             <If when={failed() > 0}>
-              <Icon name="triangle-alert" size={13} class="text-warning" />
+              <Icon name="triangle-alert" size={14} class="text-warning" />
             </If>
             <If when={failed() === 0}>
               <Icon
                 name="loader-circle"
-                size={13}
+                size={14}
                 class="animate-spin text-muted-foreground"
               />
             </If>

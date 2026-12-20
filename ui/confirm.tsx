@@ -17,33 +17,65 @@ const request = signal<ConfirmRequest | null>(null);
 const visible = signal(false);
 
 /** 当前请求的 resolve；同一时间只允许一个确认框。 */
-let pending: ((ok: boolean) => void) | null = null;
+let pending: { id: number; resolve: (ok: boolean) => void } | null = null;
+let nextId = 0;
 
-/** 弹出确认框：确认返回 true，取消/Escape 返回 false。 */
-export function confirm(options: ConfirmRequest): Promise<boolean> {
+/** 一个可更新的确认框：`result` 等用户选择，`update` 只在它仍是当前框时生效。 */
+export interface ConfirmHandle {
+  result: Promise<boolean>;
+  update: (patch: Partial<ConfirmRequest>) => void;
+}
+
+function openConfirm(options: ConfirmRequest): ConfirmHandle {
   // 上一个确认框还开着就按取消处理，避免两个 Promise 都悬着。
-  const previous = pending;
+  pending?.resolve(false);
   pending = null;
-  previous?.(false);
+
+  const id = ++nextId;
 
   request.set(options);
   visible.set(true);
 
-  return new Promise<boolean>((resolve) => {
-    pending = resolve;
+  const result = new Promise<boolean>((resolve) => {
+    pending = { id, resolve };
   });
+
+  return {
+    result,
+    update: (patch) => {
+      if (pending?.id !== id) {
+        return;
+      }
+
+      const current = request();
+
+      if (current) {
+        request.set({ ...current, ...patch });
+      }
+    },
+  };
+}
+
+/** 弹出确认框：确认返回 true，取消/Escape 返回 false。 */
+export function confirm(options: ConfirmRequest): Promise<boolean> {
+  return openConfirm(options).result;
+}
+
+/** 弹出确认框，并返回可更新描述/标题的句柄（用于异步填入下载大小等）。 */
+export function confirmLive(options: ConfirmRequest): ConfirmHandle {
+  return openConfirm(options);
 }
 
 function settle(ok: boolean) {
-  const resolve = pending;
+  const current = pending;
 
-  if (!resolve) {
+  if (!current) {
     return;
   }
 
   pending = null;
   visible.set(false);
-  resolve(ok);
+  current.resolve(ok);
 }
 
 export function ConfirmHost() {

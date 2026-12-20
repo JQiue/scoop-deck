@@ -1,4 +1,4 @@
-﻿//! 下载器：把安装包直接取到 Scoop 的缓存目录，可并行、可续传。
+//! 下载器：把安装包直接取到 Scoop 的缓存目录，可并行、可续传。
 
 use std::{
     collections::HashMap,
@@ -310,8 +310,8 @@ impl Scoop {
         flag: &Arc<AtomicBool>,
         progress: &Sender<InstallProgress>,
     ) -> Result<usize, String> {
-        let manifest = Self::fetch_manifest_from_url(url)
-            .ok_or_else(|| format!("无法读取 {url} 的清单"))?;
+        let manifest =
+            Self::fetch_manifest_from_url(url).ok_or_else(|| format!("无法读取 {url} 的清单"))?;
         Self::prefetch_manifest(name, &manifest, flag, progress)
     }
 

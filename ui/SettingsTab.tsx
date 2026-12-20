@@ -1,5 +1,5 @@
-import { appInfo, Clipboard, effect, Scroll, signal, Text, View } from "nsh";
-import { Button, Icon, Panel, Select, Switch } from "./omarchy";
+import { appInfo, Clipboard, effect, Scroll, signal, Storage, Text, View } from "nsh";
+import { Accordion, AccordionItem, Button, Icon, Select, Switch } from "./omarchy";
 import { HintTooltip } from "./tooltip";
 import { confirm } from "./confirm";
 import { Scoop, type ScoopSettings } from "scoop-deck/native";
@@ -79,6 +79,43 @@ interface Option {
   title: string;
 }
 
+// 默认只展开常用分组；高级/低频分组折叠，展开状态记在本机。
+const OPEN_SECTIONS_KEY = "settings.openSections";
+const DEFAULT_OPEN_SECTIONS = ["appearance", "download", "update"];
+const openSections = signal<string[]>(DEFAULT_OPEN_SECTIONS);
+let sectionsRestored = false;
+
+function restoreOpenSections() {
+  if (sectionsRestored) {
+    return;
+  }
+
+  sectionsRestored = true;
+
+  void Storage.getItem(OPEN_SECTIONS_KEY)
+    .then((saved) => {
+      if (saved === null) {
+        return;
+      }
+
+      const value = JSON.parse(saved);
+
+      if (Array.isArray(value) && value.every((item) => typeof item === "string")) {
+        openSections.set(value);
+      }
+    })
+    .catch(() => {
+      // 读不到就保持默认展开项。
+    });
+}
+
+function saveOpenSections(values: string[]) {
+  openSections.set(values);
+  void Storage.setItem(OPEN_SECTIONS_KEY, JSON.stringify(values)).catch(() => {
+    // 存不下只影响下次打开设置页时哪些分组展开。
+  });
+}
+
 export function SettingsTab() {
   const {
     isBusy,
@@ -91,6 +128,8 @@ export function SettingsTab() {
   const app = appInfo();
   const compact = useCompact();
   const settings = signal<ScoopSettings | null>(null);
+
+  restoreOpenSections();
   const drafts = signal<Record<string, string>>({});
   const savingKey = signal<string | null>(null);
   const exported = signal<string | null>(null);
@@ -382,7 +421,7 @@ export function SettingsTab() {
   ) {
     return (
       <View
-        class={`border-b border-border py-2.5 ${
+        class={`border-b border-border py-2.5 last:border-b-0 ${
           stack && compact()
             ? "flex-col items-stretch gap-2"
             : "flex-row items-center gap-4"
@@ -391,14 +430,6 @@ export function SettingsTab() {
         <View class="flex-1">{rowTitle(label, hint)}</View>
         {control}
       </View>
-    );
-  }
-
-  function section(title: string, children: any) {
-    return (
-      <Panel title={title} variant="outline" class="w-full">
-        {children}
-      </Panel>
     );
   }
 
@@ -440,7 +471,9 @@ export function SettingsTab() {
           onChange={(value) => setDraft(key, value)}
         />
         <Button
-          label={t("common.save")}
+          label={
+            savingKey() === key ? t("common.saving") : t("common.save")
+          }
           variant="primary"
           disabled={!isDirty(key, textValue(key)) || savingKey() !== null}
           onPress={() => void saveText(key, draftOf(key, textValue(key)))}
@@ -535,7 +568,11 @@ export function SettingsTab() {
           onChange={(value) => setDraft("gh_token", value)}
         />
         <Button
-          label={t("common.save")}
+          label={
+            savingKey() === "gh_token"
+              ? t("common.saving")
+              : t("common.save")
+          }
           variant="primary"
           disabled={draftOf("gh_token", "").trim() === "" || savingKey() !== null}
           onPress={() => void saveText("gh_token", draftOf("gh_token", ""))}
@@ -555,7 +592,7 @@ export function SettingsTab() {
 
   function infoRow(label: string, value: () => string) {
     return (
-      <View class="flex-row items-center gap-4 border-b border-border py-2.5">
+      <View class="flex-row items-center gap-4 border-b border-border py-2.5 last:border-b-0">
         <Text class="w-32 text-sm text-foreground">{label}</Text>
         <Text
           class="flex-1 text-xs text-muted-foreground"
@@ -574,17 +611,19 @@ export function SettingsTab() {
           {t("settings.loading")}
         </Text>
       </If>
-      <View class="gap-3">
-        {section(
-          t("settings.section.appearance"),
+      <Accordion
+        multiple
+        value={openSections()}
+        onChange={(event) => saveOpenSections(event.value)}
+      >
+        <AccordionItem value="appearance" title={t("settings.section.appearance")}>
           <View>
             {themeRow()}
             {languageRow()}
-          </View>,
-        )}
+          </View>
+        </AccordionItem>
 
-        {section(
-          t("settings.section.download"),
+        <AccordionItem value="download" title={t("settings.section.download")}>
           <View>
             {flagRow(
               "aria2-enabled",
@@ -608,11 +647,10 @@ export function SettingsTab() {
               t("settings.githubProxyHint"),
               "https://ghproxy.net/",
             )}
-          </View>,
-        )}
+          </View>
+        </AccordionItem>
 
-        {section(
-          t("settings.section.install"),
+        <AccordionItem value="install" title={t("settings.section.install")}>
           <View>
             {selectRow(
               "default_architecture",
@@ -655,13 +693,12 @@ export function SettingsTab() {
               t("settings.ignoreRunning"),
               t("settings.ignoreRunningHint"),
             )}
-          </View>,
-        )}
+          </View>
+        </AccordionItem>
 
-        {section(
-          t("settings.section.update"),
+        <AccordionItem value="update" title={t("settings.section.update")}>
           <View>
-            <View class="flex-row items-center gap-4 border-b border-border py-2.5">
+            <View class="flex-row items-center gap-4 border-b border-border py-2.5 last:border-b-0">
               <View class="flex-1 gap-0.5">
                 {rowTitle(t("settings.updateScoop"))}
                 <Text
@@ -718,18 +755,16 @@ export function SettingsTab() {
               t("settings.autostashHint"),
             )}
             {tokenRow()}
-          </View>,
-        )}
+          </View>
+        </AccordionItem>
 
-        {section(
-          t("settings.section.advanced"),
+        <AccordionItem value="advanced" title={t("settings.section.advanced")}>
           <View>
             {flagRow("debug", t("settings.debug"))}
-          </View>,
-        )}
+          </View>
+        </AccordionItem>
 
-        {section(
-          t("settings.section.backup"),
+        <AccordionItem value="backup" title={t("settings.section.backup")}>
           <View>
             <View class="flex-row items-center gap-4 border-b border-border py-2.5">
               <View class="flex-1 gap-0.5">
@@ -752,7 +787,11 @@ export function SettingsTab() {
                 />
               </If>
               <Button
-                label={t("settings.export")}
+                label={
+                  savingKey() === "export"
+                    ? t("common.saving")
+                    : t("settings.export")
+                }
                 variant="primary"
                 icon="upload"
                 disabled={savingKey() !== null || importing() !== null}
@@ -774,13 +813,12 @@ export function SettingsTab() {
                 onPress={() => void importConfig()}
               />
             </View>
-          </View>,
-        )}
+          </View>
+        </AccordionItem>
 
-        {section(
-          t("settings.section.cache"),
+        <AccordionItem value="cache" title={t("settings.section.cache")}>
           <View>
-            <View class="flex-row items-center gap-4 py-2.5">
+            <View class="flex-row items-center gap-4 border-b border-border py-2.5 last:border-b-0">
               <View class="flex-1 gap-0.5">
                 <Text class="text-sm text-foreground">
                   {t("settings.cacheSummary", {
@@ -808,11 +846,10 @@ export function SettingsTab() {
                 onPress={() => void clearCache()}
               />
             </View>
-          </View>,
-        )}
+          </View>
+        </AccordionItem>
 
-        {section(
-          t("settings.section.about"),
+        <AccordionItem value="about" title={t("settings.section.about")}>
           <View>
             {infoRow(
               t("settings.appVersion"),
@@ -825,9 +862,9 @@ export function SettingsTab() {
             {infoRow(t("settings.root"), () => settings()?.rootPath ?? "")}
             {infoRow(t("settings.global"), () => settings()?.globalPath ?? "")}
             {infoRow(t("settings.config"), () => "~/.config/scoop/config.json")}
-          </View>,
-        )}
-      </View>
+          </View>
+        </AccordionItem>
+      </Accordion>
     </Scroll>
   );
 }

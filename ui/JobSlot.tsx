@@ -4,21 +4,6 @@ import { jobStatusText } from "./ui";
 import { canCancelJob, useDeck, type Job, type JobKind } from "./deck";
 import { t } from "./i18n";
 
-export function PreparingButton() {
-  const label = t("job.preparing");
-
-  return (
-    <IconButton
-      icon="loader-circle"
-      label={label}
-      size="small"
-      variant="default"
-      loading
-      tooltip={<Tooltip label={label} />}
-    />
-  );
-}
-
 /** 行内任务的取消按钮：读屏说明带应用名，视觉上只有图标。 */
 function cancelLabel(kind: JobKind, status: Job["status"], name: string): string {
   if (status === "downloading") {

@@ -15,8 +15,32 @@ use std::{
     time::Duration,
 };
 
-/// 用户主动取消下载或安装时返回的固定错误文案（前后端据此区分主动取消与失败）。
-pub(crate) const ERR_CANCELLED: &str = "已取消";
+/// 用户主动取消下载或安装时返回的机器错误码（前后端据此区分主动取消与失败）。
+pub(crate) const ERR_CANCELLED: &str = "scoopdeck:cancelled";
+
+/// 给错误加上机器可读的分类前缀：`scoopdeck:<code>:<详情>`。
+/// 已带前缀的错误（如取消）原样返回，不再重复包裹。
+pub(crate) fn coded(code: &str, detail: impl Into<String>) -> String {
+    let detail = detail.into();
+
+    if detail.starts_with("scoopdeck:") {
+        detail
+    } else {
+        format!("scoopdeck:{code}:{detail}")
+    }
+}
+
+/// 在阻塞线程池里跑任务，并把后台任务失败（panic/取消）与任务自身错误都加上错误码。
+async fn blocking_coded<T, F>(code: &str, task: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    blocking(task)
+        .await
+        .map_err(|error| coded(code, format!("后台任务失败：{error}")))?
+        .map_err(|error| coded(code, error))
+}
 /// 新旧版本 Scoop 的清单文件名（新版优先）。
 pub(crate) const MANIFEST_FILES: [&str; 2] = ["scoop-manifest.json", "manifest.json"];
 /// 新旧版本 Scoop 的安装信息文件名（新版优先）。
@@ -166,6 +190,17 @@ pub struct InstallProgress {
     pub percent: Option<f64>,
 }
 
+/// 扫描 bucket 目录时的进度。
+#[derive(Debug, Clone, Default, JsObject)]
+pub struct CatalogProgress {
+    /// 已扫描完的 bucket 数量。
+    pub done: u32,
+    /// 本次需要扫描的 bucket 总数。
+    pub total: u32,
+    /// 最近扫描完的 bucket 名称。
+    pub bucket: String,
+}
+
 /// Scoop 的配置与运行环境（直接读 `~/.config/scoop/config.json`）。
 #[derive(Debug, Clone, Default, JsObject)]
 pub struct ScoopSettings {
@@ -261,42 +296,63 @@ pub struct Scoop;
 impl Scoop {
     /// 已安装的包，按名称（不区分大小写）排序。
     pub async fn installed() -> Result<Vec<ScoopApp>, String> {
-        blocking(Self::get_installed_app)
-            .await
-            .map_err(|error| format!("后台任务失败：{error}"))?
+        blocking_coded("installed", Self::get_installed_app).await
     }
 
-    /// 本地 bucket 里所有可安装的包，按名称（不区分大小写）排序。
-    pub async fn catalog() -> Result<Vec<ScoopCatalogApp>, String> {
-        blocking(Self::get_catalog)
-            .await
-            .map_err(|error| format!("后台任务失败：{error}"))?
+    /// 本地 bucket 里所有可安装的包，按名称（不区分大小写）排序；扫描时逐 bucket 报告进度。
+    pub async fn catalog(
+        on_progress: Callback<CatalogProgress>,
+    ) -> Result<Vec<ScoopCatalogApp>, String> {
+        let (progress_sender, progress_receiver) = mpsc::channel::<CatalogProgress>();
+        let (result_sender, result_receiver) =
+            mpsc::channel::<Result<Vec<ScoopCatalogApp>, String>>();
+        let _worker = blocking(move || {
+            let result = Self::get_catalog_with_progress(&|progress| {
+                let _ = progress_sender.send(progress);
+            });
+            let _ = result_sender.send(result);
+        });
+
+        loop {
+            for progress in progress_receiver.try_iter() {
+                on_progress.post(progress);
+            }
+
+            match result_receiver.try_recv() {
+                Ok(result) => {
+                    for progress in progress_receiver.try_iter() {
+                        on_progress.post(progress);
+                    }
+                    return result.map_err(|error| coded("catalog", error));
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    return Err(coded("catalog", "后台任务异常退出"));
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+
+            timer(Duration::from_millis(100)).await;
+        }
     }
 
     /// 已添加的 bucket，按名称（不区分大小写）排序。
     pub async fn buckets() -> Result<Vec<ScoopBucket>, String> {
-        blocking(Self::get_buckets)
-            .await
-            .map_err(|error| format!("后台任务失败：{error}"))?
+        blocking_coded("buckets", Self::get_buckets).await
     }
 
     /// Scoop 内置的已知 bucket，附带本机是否已添加。
     pub async fn known_buckets() -> Result<Vec<ScoopKnownBucket>, String> {
-        blocking(Self::get_known_buckets)
-            .await
-            .map_err(|error| format!("后台任务失败：{error}"))?
+        blocking_coded("buckets", Self::get_known_buckets).await
     }
 
     /// 读取 Scoop 的配置与环境；配置文件不存在时返回默认值。
     pub async fn settings() -> Result<ScoopSettings, String> {
-        blocking(Self::load_settings)
-            .await
-            .map_err(|error| format!("后台任务失败：{error}"))?
+        blocking_coded("settings", Self::load_settings).await
     }
 
     /// 改写一个布尔设置（白名单内）。
     pub async fn set_flag(key: String, value: bool) -> Result<(), String> {
-        blocking(move || {
+        blocking_coded("settings", move || {
             if !FLAG_KEYS.contains(&key.as_str()) {
                 return Err(format!("不支持的开关：{key}"));
             }
@@ -304,14 +360,13 @@ impl Scoop {
             Self::write_setting(&key, serde_json::Value::Bool(value))
         })
         .await
-        .map_err(|error| format!("后台任务失败：{error}"))?
     }
 
     /// 改写一个文本设置（白名单内）；空字符串表示恢复默认（删掉这个键）。
     pub async fn set_text(key: String, value: String) -> Result<(), String> {
         let value = value.trim().to_string();
 
-        blocking(move || {
+        blocking_coded("settings", move || {
             if key == "github_proxy" {
                 return Self::set_github_proxy(&value);
             }
@@ -327,71 +382,52 @@ impl Scoop {
             }
         })
         .await
-        .map_err(|error| format!("后台任务失败：{error}"))?
     }
 
     /// 清空下载缓存，返回释放的字节数。
     pub async fn clear_cache() -> Result<u64, String> {
-        blocking(Self::clear_cache_impl)
-            .await
-            .map_err(|error| format!("后台任务失败：{error}"))?
+        blocking_coded("cache", Self::clear_cache_impl).await
     }
 
     /// 把 `scoop export` 的结果写到 `dir`（空则桌面），返回文件路径。
     pub async fn export_config(dir: String) -> Result<String, String> {
-        blocking(move || Self::export_impl(&dir))
-            .await
-            .map_err(|error| format!("后台任务失败：{error}"))?
+        blocking_coded("export", move || Self::export_impl(&dir)).await
     }
 
     /// 打开系统目录选择框；取消返回空字符串。
     pub async fn pick_folder() -> Result<String, String> {
-        blocking(Self::pick_folder_impl)
-            .await
-            .map_err(|error| format!("后台任务失败：{error}"))?
+        blocking_coded("picker", Self::pick_folder_impl).await
     }
 
     /// 打开系统文件选择框；取消返回空字符串。
     pub async fn pick_file() -> Result<String, String> {
-        blocking(Self::pick_file_impl)
-            .await
-            .map_err(|error| format!("后台任务失败：{error}"))?
+        blocking_coded("picker", Self::pick_file_impl).await
     }
 
     /// 从 Scoopfile 恢复应用到本机（`scoop import <path>`）。
     pub async fn import_config(path: String) -> Result<(), String> {
-        blocking(move || Self::run_scoop(&["import", &path]))
-            .await
-            .map_err(|error| format!("后台任务失败：{error}"))?
+        blocking_coded("import", move || Self::run_scoop(&["import", &path])).await
     }
 
     /// 更新 Scoop 自身与所有 bucket（`scoop update`，不含应用）。
     pub async fn update_scoop() -> Result<(), String> {
-        blocking(|| Self::run_scoop(&["update"]))
-            .await
-            .map_err(|error| format!("后台任务失败：{error}"))?
+        blocking_coded("updateScoop", || Self::run_scoop(&["update"])).await
     }
 
     /// 删除所有应用保留的旧版本目录（`scoop cleanup -a`）。
     pub async fn cleanup_old_apps() -> Result<(), String> {
-        blocking(|| Self::run_scoop(&["cleanup", "-a"]))
-            .await
-            .map_err(|error| format!("后台任务失败：{error}"))?
+        blocking_coded("cleanup", || Self::run_scoop(&["cleanup", "-a"])).await
     }
 
     /// 安装前预估下载大小（字节）：读清单里的下载地址，再用一次 HEAD 请求
     /// 取 `Content-Length`。多个文件求和；无法确定（镜像不给长度、需登录等）返回 0。
     pub async fn download_size(name: String) -> Result<u64, String> {
-        blocking(move || Self::estimate_download_size(&name))
-            .await
-            .map_err(|error| format!("后台任务失败：{error}"))?
+        blocking_coded("download", move || Self::estimate_download_size(&name)).await
     }
 
     /// 一个包的详情：清单信息、所属 bucket、本机安装版本与占用空间。
     pub async fn details(name: String) -> Result<ScoopDetails, String> {
-        blocking(move || Self::load_details(&name))
-            .await
-            .map_err(|error| format!("后台任务失败：{error}"))?
+        blocking_coded("details", move || Self::load_details(&name)).await
     }
 
     /// 把安装包下载到 Scoop 的缓存目录。可以并行调用；失败时返回错误，
@@ -404,6 +440,7 @@ impl Scoop {
             Self::prefetch_impl(name, flag, &sender).map(|_| ())
         })
         .await
+        .map_err(|error| coded("download", error))
     }
 
     /// 从一个清单 URL 预下载（URL 安装用）：先取远端清单，再把清单里的
@@ -418,13 +455,12 @@ impl Scoop {
         let (result_sender, result_receiver) = mpsc::channel();
         let worker_name = name.clone();
         let _worker = blocking(move || {
-            let result =
-                Self::prefetch_url_impl(&url, &worker_name, &flag, &sender).map(|_| ());
+            let result = Self::prefetch_url_impl(&url, &worker_name, &flag, &sender).map(|_| ());
             let _ = result_sender.send(result);
         });
         let result = Self::wait_for_progress(receiver, result_receiver, on_progress).await;
         finish_job(&name);
-        result
+        result.map_err(|error| coded("download", error))
     }
 
     /// 取消某个包的下载或安装（按包区分，不影响其它并行下载）。
@@ -483,7 +519,9 @@ impl Scoop {
         name: String,
         on_progress: Callback<InstallProgress>,
     ) -> Result<(), String> {
-        Self::run_job_with_progress(name, on_progress, Self::install_app).await
+        Self::run_job_with_progress(name, on_progress, Self::install_app)
+            .await
+            .map_err(|error| coded("install", error))
     }
 
     /// `scoop install <url>`：从一个清单地址安装。`name` 是从地址推导的
@@ -503,14 +541,12 @@ impl Scoop {
         });
         let result = Self::wait_for_progress(receiver, result_receiver, on_progress).await;
         finish_job(&name);
-        result
+        result.map_err(|error| coded("install", error))
     }
 
     /// `scoop uninstall <name>`。
     pub async fn uninstall(name: String) -> Result<(), String> {
-        blocking(move || Self::uninstall_app(&name))
-            .await
-            .map_err(|error| format!("后台任务失败：{error}"))?
+        blocking_coded("uninstall", move || Self::uninstall_app(&name)).await
     }
 
     /// `scoop update <name>`，并报告下载与安装阶段。
@@ -518,28 +554,27 @@ impl Scoop {
         name: String,
         on_progress: Callback<InstallProgress>,
     ) -> Result<(), String> {
-        Self::run_job_with_progress(name, on_progress, Self::update_app).await
+        Self::run_job_with_progress(name, on_progress, Self::update_app)
+            .await
+            .map_err(|error| coded("update", error))
     }
 
     /// `scoop bucket add <name> [<repo>]`。
     pub async fn add_bucket(name: String, repo: Option<String>) -> Result<(), String> {
-        blocking(move || Self::add_bucket_impl(&name, repo.as_deref()))
-            .await
-            .map_err(|error| format!("后台任务失败：{error}"))?
+        blocking_coded("bucket", move || {
+            Self::add_bucket_impl(&name, repo.as_deref())
+        })
+        .await
     }
 
     /// `scoop bucket rm <name>`。
     pub async fn remove_bucket(name: String) -> Result<(), String> {
-        blocking(move || Self::remove_bucket_impl(&name))
-            .await
-            .map_err(|error| format!("后台任务失败：{error}"))?
+        blocking_coded("bucket", move || Self::remove_bucket_impl(&name)).await
     }
 
     /// 改 bucket 的 git 远端地址（`git remote set-url origin <url>`）。
     pub async fn set_bucket_source(name: String, url: String) -> Result<(), String> {
-        blocking(move || Self::set_bucket_source_impl(&name, &url))
-            .await
-            .map_err(|error| format!("后台任务失败：{error}"))?
+        blocking_coded("bucket", move || Self::set_bucket_source_impl(&name, &url)).await
     }
 }
 
@@ -896,7 +931,9 @@ impl Scoop {
 
     /// 扫描 `<root_path>/buckets/*/bucket/*.json`，列出所有可安装的包。
     /// 只会覆盖**本地已添加**的 bucket（和 `scoop search` 的默认行为一致）。
-    fn get_catalog() -> Result<Vec<ScoopCatalogApp>, String> {
+    fn get_catalog_with_progress(
+        on_progress: &dyn Fn(CatalogProgress),
+    ) -> Result<Vec<ScoopCatalogApp>, String> {
         let config = Self::get_scoop_config()?;
         let buckets_dir = config.root_path.join("buckets");
         let signature = Self::catalog_signature(&buckets_dir);
@@ -907,26 +944,36 @@ impl Scoop {
             return Ok(cached);
         }
 
-        let apps = Self::scan_catalog(&buckets_dir)?;
+        let apps = Self::scan_catalog(&buckets_dir, on_progress)?;
         Self::write_catalog_cache(&signature, &apps);
         Ok(apps)
     }
 
-    /// 扫描 `<root_path>/buckets/*/bucket/*.json`，列出所有可安装的包。
-    fn scan_catalog(buckets_dir: &Path) -> Result<Vec<ScoopCatalogApp>, String> {
+    /// 扫描 `<root_path>/buckets/*/bucket/*.json`，列出所有可安装的包；每扫描完一个 bucket 报告一次进度。
+    fn scan_catalog(
+        buckets_dir: &Path,
+        on_progress: &dyn Fn(CatalogProgress),
+    ) -> Result<Vec<ScoopCatalogApp>, String> {
         let buckets = fs::read_dir(buckets_dir)
             .map_err(|error| format!("读取 {} 失败：{error}", buckets_dir.display()))?;
-
+        let dirs: Vec<_> = buckets
+            .flatten()
+            .filter(|bucket| bucket.path().is_dir())
+            .collect();
+        let total = dirs.len() as u32;
+        let mut done = 0_u32;
         let mut apps = Vec::new();
 
-        for bucket in buckets.flatten() {
-            if !bucket.path().is_dir() {
-                continue;
-            }
-
+        for bucket in dirs {
             let bucket_name = bucket.file_name().to_string_lossy().to_string();
             let manifest_dir = bucket.path().join("bucket");
             let Ok(entries) = fs::read_dir(&manifest_dir) else {
+                done += 1;
+                on_progress(CatalogProgress {
+                    done,
+                    total,
+                    bucket: bucket_name,
+                });
                 continue;
             };
 
@@ -954,6 +1001,13 @@ impl Scoop {
                     bucket: bucket_name.clone(),
                 });
             }
+
+            done += 1;
+            on_progress(CatalogProgress {
+                done,
+                total,
+                bucket: bucket_name,
+            });
         }
 
         apps.sort_by_key(|app| app.name.to_lowercase());

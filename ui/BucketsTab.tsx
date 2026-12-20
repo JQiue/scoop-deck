@@ -1,4 +1,5 @@
-import { Scroll, Text, View } from "nsh";
+import { keymap, Scroll, Text, View } from "nsh";
+import type { InputRef } from "nsh-omarchy";
 import {
   Table,
   TableBody,
@@ -30,6 +31,10 @@ interface BucketRow {
   installed: boolean;
 }
 
+// 供 Ctrl+F 聚焦当前页正在编辑的输入框。
+let editRepoInput: InputRef | null = null;
+let newBucketInput: InputRef | null = null;
+
 function bucketForm(compact: boolean) {
   const { editing, editRepo, isBusy, saveBucket } = useDeck();
   return (
@@ -43,6 +48,9 @@ function bucketForm(compact: boolean) {
             testID="edit-bucket-repo"
             class={compact ? "w-full" : ""}
             style={compact ? undefined : { width: FIELD_W_REPO }}
+            inputRef={(node) => {
+              editRepoInput = node;
+            }}
             value={editRepo()}
             placeholder={t("buckets.sourcePlaceholder")}
             onClear={() => editRepo.set("")}
@@ -86,6 +94,9 @@ function addBucketForm(compact: boolean) {
           testID="new-bucket"
           class={compact ? "w-full" : ""}
           style={compact ? undefined : { width: FIELD_W }}
+          inputRef={(node) => {
+            newBucketInput = node;
+          }}
           value={newBucket()}
           placeholder={t("buckets.namePlaceholder")}
           onClear={() => newBucket.set("")}
@@ -125,9 +136,18 @@ export function BucketsTab() {
     startEdit,
     addKnownBucket,
     removeBucket,
+    editing,
     isBusy,
   } = useDeck();
   const compact = useCompact();
+
+  keymap.bind("mod+f", () => {
+    if (editing()) {
+      editRepoInput?.focus();
+    } else {
+      newBucketInput?.focus();
+    }
+  });
 
   /** 已添加的 bucket + 还没添加的已知 bucket，合成一张表。 */
   function bucketRows(): BucketRow[] {

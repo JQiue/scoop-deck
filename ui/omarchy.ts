@@ -2,12 +2,15 @@
 // `nsh add nsh-omarchy`). Feature code imports them from here so the
 // component surface lives in one place.
 export {
+  Accordion,
+  AccordionItem,
   AlertDialog,
   Badge,
   Button,
   ButtonGroup,
   Card,
   Checkbox,
+  Collapsible,
   confirm,
   Dialog,
   EmptyState,

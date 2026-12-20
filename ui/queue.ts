@@ -3,12 +3,14 @@ import { Scoop, type InstallProgress } from "scoop-deck/native";
 import { MAX_DOWNLOADS } from "./ui";
 import { isCancelledError, type Job, type JobKind, type JobStatus } from "./types";
 import { t } from "./i18n";
+import { notifyBackground, prepareNotifications } from "./notifications";
+import type { ToastKind } from "./toast";
 
 export function createQueue(input: {
   jobs: Signal<Job[]>;
   error: Signal<string | null>;
   recentlyDone: Signal<string | null>;
-  notify: (text: string) => void;
+  notify: (text: string, kind?: ToastKind) => void;
   refreshAfterAction: () => Promise<void>;
 }) {
   const { jobs, error, recentlyDone, notify, refreshAfterAction } = input;
@@ -48,6 +50,7 @@ export function createQueue(input: {
       batch = { ok: 0, failed: 0, total: 0 };
     }
 
+    prepareNotifications();
     batch.total += 1;
 
     // 卸载直接进安装队列；URL 安装和普通安装一样先走预下载。
@@ -106,16 +109,22 @@ export function createQueue(input: {
       } else {
         await Scoop.prefetch(job.name, onProgress);
       }
-      setJob(job.name, job.kind, { status: "ready", percent: 100 });
+      setJob(job.name, job.kind, {
+        status: "ready",
+        percent: 100,
+        cancelling: false,
+      });
     } catch (cause) {
       if (isCancelledError(cause)) {
         removeJob(job.name, job.kind);
+        notify(t("queue.cancelled", { name: job.name }), "info");
       } else {
         // 预下载失败也继续：让 Scoop 自己下载。
         setJob(job.name, job.kind, {
           status: "ready",
           percent: null,
           fallback: true,
+          cancelling: false,
         });
       }
     }
@@ -130,6 +139,7 @@ export function createQueue(input: {
       status: job.fallback ? "downloading" : "installing",
       stage: "preparing",
       percent: null,
+      cancelling: false,
     });
     error.set(null);
     let outcome: "ok" | "failed" | "cancelled" = "ok";
@@ -160,6 +170,7 @@ export function createQueue(input: {
       if (isCancelledError(cause)) {
         outcome = "cancelled";
         removeJob(job.name, job.kind);
+        notify(t("queue.cancelled", { name: job.name }), "info");
       } else {
         outcome = "failed";
         // 失败的任务留在列表里，行内显示“重试”，错误详情在上方横幅。
@@ -168,7 +179,12 @@ export function createQueue(input: {
           status: "failed",
           stage: "failed",
           percent: null,
+          cancelling: false,
         });
+
+        if (batch.total <= 1) {
+          notifyBackground(t("notify.failed", { name: job.name }));
+        }
       }
     } finally {
       if (outcome === "ok") {
@@ -197,7 +213,9 @@ export function createQueue(input: {
       if (pendingJobs() === 0) {
         if (batch.total <= 1) {
           if (outcome === "ok") {
-            notify(doneLabel(job));
+            const message = doneLabel(job);
+            notify(message, "success");
+            notifyBackground(message);
           }
         } else {
           const parts = [t("queue.batchOk", { count: batch.ok })];
@@ -206,7 +224,11 @@ export function createQueue(input: {
             parts.push(t("queue.batchFailed", { count: batch.failed }));
           }
 
-          notify(t("queue.batch", { parts: parts.join(t("queue.batchSeparator")) }));
+          const message = t("queue.batch", {
+            parts: parts.join(t("queue.batchSeparator")),
+          });
+          notify(message, batch.failed > 0 ? "warning" : "success");
+          notifyBackground(message);
         }
 
         batch = { ok: 0, failed: 0, total: 0 };
@@ -247,12 +269,25 @@ export function createQueue(input: {
     ) {
       removeJob(name, kind);
       schedule();
+
+      // “忽略失败”不是取消，不弹取消提示。
+      if (job.status !== "failed") {
+        notify(t("queue.cancelled", { name }), "info");
+      }
+
       return;
     }
 
+    setJob(name, kind, { cancelling: true });
+
     try {
-      await Scoop.cancel(name);
+      const cancelled = await Scoop.cancel(name);
+
+      if (!cancelled) {
+        setJob(name, kind, { cancelling: false });
+      }
     } catch (cause) {
+      setJob(name, kind, { cancelling: false });
       error.set(String(cause));
     }
   }

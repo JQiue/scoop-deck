@@ -1,8 +1,9 @@
 import { Clipboard, context, signal } from "nsh";
-import { notify as showToast } from "./toast";
-import { confirm } from "./confirm";
+import { notify as showToast, type ToastKind } from "./toast";
+import { confirm, confirmLive } from "./confirm";
 import {
   Scoop,
+  type CatalogProgress,
   type ScoopApp,
   type ScoopBucket,
   type ScoopCatalogApp,
@@ -26,10 +27,11 @@ import {
 export * from "./types";
 
 const HTTP_URL = /^https?:\/\/\S+$/i;
+const APP_NAME = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 
-/** 清单地址是否像 http(s) URL，并且能从文件名推导出应用名。 */
-export function isManifestUrl(raw: string): boolean {
-  return HTTP_URL.test(raw.trim()) && manifestAppName(raw) !== "";
+/** 应用名是否符合 Scoop 的常规命名（字母数字开头，只含字母数字与 . _ + -）。 */
+export function isValidAppName(name: string): boolean {
+  return APP_NAME.test(name);
 }
 
 /** Scoop 用清单文件名作为应用名：`.../foo.json` → `foo`。 */
@@ -44,6 +46,21 @@ export function manifestAppName(raw: string): string {
   }
 }
 
+/** 从清单地址推导出的合法应用名；地址或应用名不合法时返回空字符串。 */
+export function manifestUrlName(raw: string): string {
+  if (!HTTP_URL.test(raw.trim())) {
+    return "";
+  }
+
+  const name = manifestAppName(raw);
+  return isValidAppName(name) ? name : "";
+}
+
+/** 清单地址是否为 http(s)，并且能从文件名推导出合法的应用名。 */
+export function isManifestUrl(raw: string): boolean {
+  return manifestUrlName(raw) !== "";
+}
+
 export function createDeck() {
   const tab = signal(TAB_INSTALLED);
   /** null = 正在检查；false = 没装 Scoop；true = 可以正常加载。 */
@@ -52,6 +69,8 @@ export function createDeck() {
   const loadingApps = signal(true);
   const catalog = signal<ScoopCatalogApp[]>([]);
   const loadingCatalog = signal(true);
+  /** 本次目录重扫的进度；命中缓存或空闲时为 null。 */
+  const catalogProgress = signal<CatalogProgress | null>(null);
   const buckets = signal<ScoopBucket[]>([]);
   const knownBuckets = signal<ScoopKnownBucket[]>([]);
   const loadingBuckets = signal(true);
@@ -60,9 +79,6 @@ export function createDeck() {
   const newBucketRepo = signal("");
   const editing = signal<string | null>(null);
   const editRepo = signal("");
-  /** 正在估算下载大小的包（可多个，互不影响）。 */
-  const preparing = signal<string[]>([]);
-  /** 正在执行的任务；该行的按钮变成进度按钮。 */
   /** 所有任务：等待 → 下载 → 待安装 → 安装。 */
   const jobs = signal<Job[]>([]);
   /** 已安装页的筛选条件：关键词、更新状态、bucket。 */
@@ -107,12 +123,16 @@ export function createDeck() {
     }
 
     loadingCatalog.set(true);
+    catalogProgress.set(null);
     try {
-      catalog.set(await Scoop.catalog());
+      catalog.set(
+        await Scoop.catalog((progress) => catalogProgress.set(progress)),
+      );
     } catch (cause) {
       error.set(String(cause));
     } finally {
       loadingCatalog.set(false);
+      catalogProgress.set(null);
     }
   }
 
@@ -169,8 +189,8 @@ export function createDeck() {
   }
 
   /** 右下角弹一条几秒后自动消失的提示。 */
-  function notify(text: string) {
-    showToast(text);
+  function notify(text: string, kind: ToastKind = "info") {
+    showToast(text, kind);
   }
 
   /** 打开包详情面板。 */
@@ -297,34 +317,67 @@ export function createDeck() {
   const { jobOf, enqueue } = queue;
 
   /** 预览并确认安装：先算出要下载多少，再弹确认框。 */
+  /**
+   * 立即弹出确认框（大小先显示“计算中”），下载大小异步回填。
+   * HEAD 预检慢或失败不会阻塞用户确认。
+   */
+  function confirmWithSize(input: {
+    title: string;
+    actionLabel: string;
+    name: string;
+    describe: (size: string) => string;
+  }): Promise<boolean> {
+    const handle = confirmLive({
+      title: input.title,
+      description: input.describe(t("deck.sizeCalculating")),
+      actionLabel: input.actionLabel,
+      cancelLabel: t("common.cancel"),
+    });
+    let resolved = false;
+    const timer = setTimeout(() => {
+      if (!resolved) {
+        handle.update({
+          description: input.describe(t("deck.sizeUnknown")),
+        });
+      }
+    }, 2000);
+    const finish = (bytes: number) => {
+      resolved = true;
+      clearTimeout(timer);
+      handle.update({
+        description: input.describe(
+          bytes > 0
+            ? t("deck.sizeKnown", { size: formatBytes(bytes) })
+            : t("deck.sizeUnknown"),
+        ),
+      });
+    };
+
+    void Scoop.downloadSize(input.name).then(finish).catch(() => finish(0));
+
+    return handle.result.then((ok) => {
+      resolved = true;
+      clearTimeout(timer);
+      return ok;
+    });
+  }
+
+  /** 预览并确认安装：确认框立即弹出，下载大小异步填入。 */
   async function installApp(app: ScoopCatalogApp) {
-    if (preparing().includes(app.name) || jobOf(app.name, "install")) {
+    if (jobOf(app.name, "install")) {
       return;
     }
 
-    preparing.set([...preparing(), app.name]);
-    let size = 0;
-
-    try {
-      size = await Scoop.downloadSize(app.name);
-    } catch {
-      size = 0;
-    } finally {
-      preparing.set(preparing().filter((name) => name !== app.name));
-    }
-
-    const ok = await confirm({
+    const ok = await confirmWithSize({
       title: t("deck.installTitle", { name: app.name }),
-      description: t("deck.installDesc", {
-        bucket: app.bucket,
-        version: app.version,
-        size:
-          size > 0
-            ? t("deck.sizeKnown", { size: formatBytes(size) })
-            : t("deck.sizeUnknown"),
-      }),
       actionLabel: t("common.install"),
-      cancelLabel: t("common.cancel"),
+      name: app.name,
+      describe: (size) =>
+        t("deck.installDesc", {
+          bucket: app.bucket,
+          version: app.version,
+          size,
+        }),
     });
 
     if (ok) {
@@ -335,9 +388,9 @@ export function createDeck() {
   /** 从 URL 清单安装：不预下载，Scoop 自己下载并输出进度。 */
   function installFromUrl(rawUrl: string) {
     const url = rawUrl.trim();
-    const name = manifestAppName(url);
+    const name = manifestUrlName(url);
 
-    if (!isManifestUrl(url) || !name) {
+    if (!name) {
       error.set(t("search.urlInvalid"));
       return;
     }
@@ -376,35 +429,22 @@ export function createDeck() {
     }
   }
 
-  /** 预览并确认更新：同样先报下载大小。 */
+  /** 预览并确认更新：确认框立即弹出，下载大小异步填入。 */
   async function updateApp(app: ScoopApp) {
-    if (preparing().includes(app.name) || jobOf(app.name, "update")) {
+    if (jobOf(app.name, "update")) {
       return;
     }
 
-    preparing.set([...preparing(), app.name]);
-    let size = 0;
-
-    try {
-      size = await Scoop.downloadSize(app.name);
-    } catch {
-      size = 0;
-    } finally {
-      preparing.set(preparing().filter((name) => name !== app.name));
-    }
-
-    const ok = await confirm({
+    const ok = await confirmWithSize({
       title: t("deck.updateTitle", { name: app.name }),
-      description: t("deck.updateDesc", {
-        from: app.installedVersion,
-        to: app.latestVersion ?? t("deck.updateLatest"),
-        size:
-          size > 0
-            ? t("deck.sizeKnown", { size: formatBytes(size) })
-            : t("deck.sizeUnknown"),
-      }),
       actionLabel: t("common.update"),
-      cancelLabel: t("common.cancel"),
+      name: app.name,
+      describe: (size) =>
+        t("deck.updateDesc", {
+          from: app.installedVersion,
+          to: app.latestVersion ?? t("deck.updateLatest"),
+          size,
+        }),
     });
 
     if (ok) {
@@ -526,6 +566,7 @@ export function createDeck() {
     loadingApps,
     catalog,
     loadingCatalog,
+    catalogProgress,
     buckets,
     knownBuckets,
     loadingBuckets,
@@ -534,7 +575,6 @@ export function createDeck() {
     newBucketRepo,
     editing,
     editRepo,
-    preparing,
     jobs,
     installedQuery,
     installedStatus,

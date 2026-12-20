@@ -2,6 +2,7 @@ import {
   computed,
   effect,
   ErrorBoundary,
+  keymap,
   mount,
   Overlay,
   Storage,
@@ -32,6 +33,10 @@ import { SettingsTab } from "./SettingsTab";
 import { startLanguage, t } from "./i18n";
 import { startTheme } from "./theme";
 import { PLACEMENT_KEY } from "./ui";
+import { askTrayHint, TrayHintHost } from "./trayHint";
+import { listenNotificationPress } from "./notifications";
+
+const TRAY_HINT_KEY = "tray.hintShown";
 
 function showMainWindow() {
   const main = Window.get("main");
@@ -122,6 +127,7 @@ function App() {
   });
 
   // 关闭窗口只收进托盘；真正退出走托盘菜单，避免后台下载被误关。
+  // 第一次关闭先解释一下托盘行为，用户明确选择后再收起。
   effect(() => {
     const main = Window.get("main");
 
@@ -130,17 +136,79 @@ function App() {
     }
 
     main.set({ closeOnPress: false });
+    let hintShown = false;
+    let hintOpen = false;
 
     const stopClose = main.on("closePress", () => {
-      main.hide();
+      if (hintOpen) {
+        return;
+      }
+
+      void (async () => {
+        let shown = hintShown;
+
+        if (!shown) {
+          try {
+            shown = (await Storage.getItem(TRAY_HINT_KEY)) !== null;
+          } catch {
+            // 存储不可用时当作还没提示过。
+          }
+        }
+
+        if (shown) {
+          main.hide();
+          return;
+        }
+
+        hintOpen = true;
+        const choice = await askTrayHint();
+        hintOpen = false;
+
+        if (choice === "quit") {
+          Application.quit();
+          return;
+        }
+
+        if (choice !== "hide") {
+          // Escape / 关闭提示框：留在当前窗口。
+          return;
+        }
+
+        hintShown = true;
+
+        try {
+          await Storage.setItem(TRAY_HINT_KEY, "1");
+        } catch {
+          // 记不住下次再提示一次。
+        }
+
+        main.hide();
+      })();
     });
     const stopSecond = Application.on("secondInstance", showMainWindow);
+    const stopNotify = listenNotificationPress(showMainWindow);
 
     return () => {
       stopClose();
       stopSecond();
+      stopNotify();
       Tray.set(null);
     };
+  });
+
+  // 常用快捷键：Ctrl+1..4 切页、F5 刷新本机列表与目录。
+  keymap.bind({
+    "mod+1": () => tab.set(TAB_INSTALLED),
+    "mod+2": () => tab.set(TAB_SEARCH),
+    "mod+3": () => tab.set(TAB_BUCKETS),
+    "mod+4": () => tab.set(TAB_SETTINGS),
+  });
+  keymap.bind("f5", () => {
+    if (scoopAvailable() === true && !deck.isBusy()) {
+      void deck.loadInstalled();
+      void deck.loadBuckets();
+      void deck.loadCatalog();
+    }
   });
 
   // 托盘菜单和提示只跟随任务数量/阶段变化，不跟着每次百分比刷新。
@@ -286,6 +354,7 @@ function App() {
           <ErrorToast />
           <ConfirmHost />
         </If>
+        <TrayHintHost />
       </View>
     </DeckContext.Provider>
   );

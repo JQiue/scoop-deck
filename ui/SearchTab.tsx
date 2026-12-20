@@ -1,4 +1,13 @@
-import { signal, Scroll, Text, View } from "nsh";
+import {
+  computed,
+  effect,
+  keymap,
+  Scroll,
+  signal,
+  Text,
+  View,
+} from "nsh";
+import type { InputRef } from "nsh-omarchy";
 import {
   Table,
   TableBody,
@@ -8,7 +17,7 @@ import {
   TableRow,
 } from "nsh/base";
 import type { ScoopCatalogApp } from "scoop-deck/native";
-import { Button, Dialog, EmptyState } from "./omarchy";
+import { Button, Dialog, EmptyState, Tooltip } from "./omarchy";
 import {
   CELL,
   FIELD_W,
@@ -18,9 +27,9 @@ import {
   TextField,
   useCompact,
 } from "./ui";
-import { JobSlot, PreparingButton } from "./JobSlot";
+import { JobSlot } from "./JobSlot";
 import { HintTooltip } from "./tooltip";
-import { isManifestUrl, TAB_BUCKETS, useDeck } from "./deck";
+import { manifestUrlName, TAB_BUCKETS, useDeck } from "./deck";
 import { t } from "./i18n";
 
 export function SearchTab() {
@@ -29,38 +38,72 @@ export function SearchTab() {
     query,
     hint,
     loadingCatalog,
+    catalogProgress,
     catalog,
     matched,
     shown,
     installApp,
     installFromUrl,
     jobOf,
-    preparing,
     installedNames,
     openDetails,
+    recentlyDone,
   } = useDeck();
   const compact = useCompact();
   const urlOpen = signal(false);
   const urlDraft = signal("");
-  const urlError = signal<string | null>(null);
+  const urlName = computed(() => manifestUrlName(urlDraft()));
+  const scanText = computed(() => {
+    const progress = catalogProgress();
+
+    return progress && progress.total > 0
+      ? t("search.scanning", {
+          bucket: progress.bucket,
+          done: progress.done,
+          total: progress.total,
+        })
+      : t("search.loadingHint");
+  });
+  let searchInput: InputRef | null = null;
+  let urlInput: InputRef | null = null;
+
+  keymap.bind("mod+f", () => searchInput?.focus());
+  keymap.bind("escape", () => {
+    // URL 对话框打开时交给 Dialog 自己的 Escape 处理。
+    if (!urlOpen() && query().trim() !== "") {
+      query.set("");
+    }
+  });
+
+  // 打开 URL 对话框后自动把焦点放进输入框。
+  effect(() => {
+    if (!urlOpen()) {
+      return;
+    }
+
+    const timer = setTimeout(() => urlInput?.focus(), 60);
+
+    return () => clearTimeout(timer);
+  });
 
   function openUrlDialog() {
     urlDraft.set("");
-    urlError.set(null);
     urlOpen.set(true);
+  }
+
+  function closeUrlDialog() {
+    urlOpen.set(false);
+    urlDraft.set("");
   }
 
   function submitUrl() {
     const url = urlDraft().trim();
 
-    if (!isManifestUrl(url)) {
-      urlError.set(t("search.urlInvalid"));
+    if (manifestUrlName(url) === "") {
       return;
     }
 
-    urlOpen.set(false);
-    urlDraft.set("");
-    urlError.set(null);
+    closeUrlDialog();
     installFromUrl(url);
   }
 
@@ -70,23 +113,18 @@ export function SearchTab() {
       <View class="flex-row flex-wrap items-center gap-1">
         <JobSlot name={app.name} kind="install" />
         <If when={!jobOf(app.name, "install")}>
-          <If when={preparing().includes(app.name)}>
-            <PreparingButton />
+          <If when={installedNames().has(app.name)}>
+            <Text class="text-xs text-muted-foreground">
+              {t("search.installed")}
+            </Text>
           </If>
-          <If when={!preparing().includes(app.name)}>
-            <If when={installedNames().has(app.name)}>
-              <Text class="text-xs text-muted-foreground">
-                {t("search.installed")}
-              </Text>
-            </If>
-            <If when={!installedNames().has(app.name)}>
-              <Button
-                label={t("common.install")}
-                variant="primary"
-                size="small"
-                onPress={() => void installApp(app)}
-              />
-            </If>
+          <If when={!installedNames().has(app.name)}>
+            <Button
+              label={t("common.install")}
+              variant="primary"
+              size="small"
+              onPress={() => void installApp(app)}
+            />
           </If>
         </If>
       </View>
@@ -99,6 +137,9 @@ export function SearchTab() {
         <TextField
           testID="search-input"
           style={{ width: FIELD_W }}
+          inputRef={(node) => {
+            searchInput = node;
+          }}
           value={query()}
           placeholder={t("search.placeholder")}
           clearLabel={t("search.clear")}
@@ -124,9 +165,11 @@ export function SearchTab() {
                 : t("search.catalogCount", { count: catalog().length })
             }
             description={
-              !loadingCatalog() && catalog().length === 0
-                ? t("search.noBuckets")
-                : t("search.startTyping")
+              loadingCatalog()
+                ? scanText()
+                : catalog().length === 0
+                  ? t("search.noBuckets")
+                  : t("search.startTyping")
             }
             icon="search"
           >
@@ -158,13 +201,20 @@ export function SearchTab() {
                 <TableBody>
                   <Each of={shown()} key={(entry) => `${entry.bucket}/${entry.name}`}>
                     {(item) => (
-                      <TableRow class="flex-row items-center gap-3 border-b border-border px-3 py-2 hover:bg-accent active:bg-accent">
+                      <TableRow
+                        class={`flex-row items-center gap-3 border-b border-border px-3 py-2 hover:bg-accent active:bg-accent ${
+                          recentlyDone() === item().name ? "bg-success/10" : ""
+                        }`}
+                      >
                         <TableCell class="flex-1">
                           <View
-                            class="active:opacity-60"
+                            class="w-full self-stretch justify-center active:opacity-60"
                             accessibilityLabel={t("installed.viewDetails", {
                               name: item().name,
                             })}
+                            tooltip={
+                              <Tooltip label={t("installed.clickDetails")} />
+                            }
                             onPress={() => void openDetails(item().name)}
                           >
                             <Text
@@ -207,7 +257,11 @@ export function SearchTab() {
             <View class="gap-2">
               <Each of={shown()} key={(entry) => `${entry.bucket}/${entry.name}`}>
                 {(item) => (
-                  <View class="gap-2 rounded-(--radius) border border-border bg-background p-3">
+                  <View
+                    class={`gap-2 rounded-(--radius) border border-border bg-background p-3 ${
+                      recentlyDone() === item().name ? "bg-success/10" : ""
+                    }`}
+                  >
                     <View class="flex-row items-start gap-2">
                       <View
                         class="flex-1 active:opacity-60"
@@ -247,7 +301,7 @@ export function SearchTab() {
           </If>
           <If when={loadingCatalog()}>
             <Text class="py-8 text-center text-sm text-muted-foreground">
-              {t("search.loading")}
+              {scanText()}
             </Text>
           </If>
           <If when={!loadingCatalog() && matched().length === 0}>
@@ -272,48 +326,51 @@ export function SearchTab() {
           title={t("search.urlTitle")}
           description={t("search.urlDesc")}
           open={urlOpen()}
-        // 和确认框一致：点背景不关闭，Escape / 按钮才关。
-        closeOnBackdropPress={false}
-        onOpenChange={(event) => {
-          if (!event.open) {
-            urlOpen.set(false);
-            urlError.set(null);
+          // 和确认框一致：点背景不关闭，Escape / 按钮才关。
+          closeOnBackdropPress={false}
+          onOpenChange={(event) => {
+            if (!event.open) {
+              closeUrlDialog();
+            }
+          }}
+          footer={
+            <View class="flex-row justify-end gap-2">
+              <Button
+                label={t("common.install")}
+                variant="primary"
+                disabled={urlName() === ""}
+                onPress={submitUrl}
+              />
+              <Button
+                label={t("common.cancel")}
+                onPress={closeUrlDialog}
+              />
+            </View>
           }
-        }}
-        footer={
-          <View class="flex-row justify-end gap-2">
-            <Button
-              label={t("common.install")}
-              variant="primary"
-              disabled={urlDraft().trim() === ""}
-              onPress={submitUrl}
-            />
-            <Button
-              label={t("common.cancel")}
-              onPress={() => {
-                urlOpen.set(false);
-                urlError.set(null);
+        >
+          <View class="gap-2">
+            <TextField
+              testID="url-input"
+              style={{ width: FIELD_W_WIDE }}
+              inputRef={(node) => {
+                urlInput = node;
               }}
+              value={urlDraft()}
+              placeholder={t("search.urlPlaceholder")}
+              accessibilityLabel={t("search.urlField")}
+              onChange={(value) => urlDraft.set(value)}
             />
+            <If when={urlDraft().trim() !== "" && urlName() !== ""}>
+              <Text class="text-xs text-muted-foreground">
+                {t("search.urlWillInstall", { name: urlName() })}
+              </Text>
+            </If>
+            <If when={urlDraft().trim() !== "" && urlName() === ""}>
+              <Text class="text-xs text-destructive">
+                {t("search.urlInvalid")}
+              </Text>
+            </If>
           </View>
-        }
-      >
-        <View class="gap-2">
-          <TextField
-            testID="url-input"
-            style={{ width: FIELD_W_WIDE }}
-            value={urlDraft()}
-            placeholder={t("search.urlPlaceholder")}
-            accessibilityLabel={t("search.urlField")}
-            onChange={(value) => {
-              urlDraft.set(value);
-              urlError.set(null);
-            }}
-          />
-          <If when={urlError()}>
-            <Text class="text-xs text-destructive">{urlError()}</Text>
-          </If>
-        </View>
         </Dialog>
       </If>
     </View>

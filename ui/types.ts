@@ -1,4 +1,5 @@
 import type { ScoopApp } from "scoop-deck/native";
+import { parseError } from "./errors";
 
 export const TAB_INSTALLED = 0;
 export const TAB_SEARCH = 1;
@@ -39,7 +40,7 @@ export function stageCanCancel(stage: string | undefined): boolean {
 
 /** 该任务当前是否允许用户点击取消。 */
 export function canCancelJob(job: Job): boolean {
-  if (job.status === "failed") {
+  if (job.status === "failed" || job.cancelling) {
     return false;
   }
 
@@ -50,9 +51,9 @@ export function canCancelJob(job: Job): boolean {
   );
 }
 
-/** Rust 侧主动取消时返回的错误是否匹配。 */
+/** Rust 侧主动取消时返回的机器错误码是否匹配。 */
 export function isCancelledError(cause: unknown): boolean {
-  return String(cause).includes("已取消");
+  return parseError(String(cause)).code === "cancelled";
 }
 
 export type JobKind = "install" | "update" | "uninstall";
@@ -69,4 +70,6 @@ export interface Job {
   url?: string;
   /** 预下载失败后回退给 Scoop 下载。 */
   fallback?: boolean;
+  /** 已请求取消，等待 Scoop 进程退出。 */
+  cancelling?: boolean;
 }

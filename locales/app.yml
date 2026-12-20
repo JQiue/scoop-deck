@@ -55,6 +55,20 @@ tray.tooltipIdle:
   en: "ScoopDeck"
   zh-CN: "ScoopDeck"
 
+# First-close tray hint
+trayHint.title:
+  en: "Still running in the tray"
+  zh-CN: "仍在托盘运行"
+trayHint.desc:
+  en: "ScoopDeck keeps running in the system tray after you close the window, and active downloads continue. Use the tray menu to quit."
+  zh-CN: "关闭窗口后 ScoopDeck 会继续在系统托盘运行，正在进行的下载和安装不会中断；可在托盘菜单退出。"
+trayHint.minimize:
+  en: "Minimize"
+  zh-CN: "最小化"
+trayHint.quit:
+  en: "Quit"
+  zh-CN: "退出"
+
 # Common
 common.install:
   en: "Install"
@@ -86,6 +100,9 @@ common.copy:
 common.save:
   en: "Save"
   zh-CN: "保存"
+common.saving:
+  en: "Saving…"
+  zh-CN: "保存中…"
 common.default:
   en: "Default"
   zh-CN: "默认"
@@ -163,6 +180,9 @@ installed.updateAll:
 installed.table:
   en: "Installed apps"
   zh-CN: "已安装的应用"
+installed.updateBadge:
+  en: "Update"
+  zh-CN: "可更新"
 installed.viewDetails:
   en: "View details for %{name}"
   zh-CN: "查看 %{name} 的详情"
@@ -204,6 +224,12 @@ search.clear:
 search.loading:
   en: "Loading manifests…"
   zh-CN: "正在加载清单…"
+search.loadingHint:
+  en: "Reading bucket manifests…"
+  zh-CN: "正在读取 bucket 清单…"
+search.scanning:
+  en: "Scanning %{bucket} (%{done}/%{total})"
+  zh-CN: "正在扫描 %{bucket}（%{done}/%{total}）"
 search.catalogCount:
   en: "%{count} installable packages"
   zh-CN: "%{count} 个可安装包"
@@ -232,8 +258,11 @@ search.urlPlaceholder:
   en: "https://example.com/foo.json"
   zh-CN: "https://example.com/foo.json"
 search.urlInvalid:
-  en: "Enter an http(s) manifest URL with a file name."
-  zh-CN: "请输入带文件名的 http(s) 清单地址。"
+  en: "Enter an http(s) manifest URL ending in a valid app name."
+  zh-CN: "请输入以有效应用名结尾的 http(s) 清单地址。"
+search.urlWillInstall:
+  en: "Will install as %{name}"
+  zh-CN: "将安装为 %{name}"
 search.table:
   en: "Installable packages"
   zh-CN: "可安装的包"
@@ -346,6 +375,9 @@ detail.notes:
 detail.manifest:
   en: "Manifest"
   zh-CN: "清单"
+detail.more:
+  en: "Manifest details"
+  zh-CN: "清单详情"
 
 # Queue and jobs
 queue.chipCount:
@@ -360,15 +392,15 @@ queue.chipFailed:
 queue.open:
   en: "Show the download queue"
   zh-CN: "查看下载队列"
-job.preparing:
-  en: "Fetching"
-  zh-CN: "获取中"
 job.waiting:
   en: "Queued"
   zh-CN: "排队中"
 job.downloading:
   en: "Downloading"
   zh-CN: "下载中"
+job.cancelling:
+  en: "Cancelling…"
+  zh-CN: "正在取消…"
 job.downloadingPercent:
   en: "Downloading %{percent}%"
   zh-CN: "下载中 %{percent}%"
@@ -420,6 +452,9 @@ deck.sizeKnown:
 deck.sizeUnknown:
   en: "download size unknown (depends on the mirror or network)"
   zh-CN: "下载大小未知（由镜像或网络决定）"
+deck.sizeCalculating:
+  en: "calculating download size…"
+  zh-CN: "正在计算下载大小…"
 deck.updateTitle:
   en: "Update %{name}?"
   zh-CN: "更新 %{name}？"
@@ -479,6 +514,12 @@ queue.batchOk:
 queue.batchFailed:
   en: "%{count} failed"
   zh-CN: "%{count} 个失败"
+queue.cancelled:
+  en: "Cancelled %{name}"
+  zh-CN: "已取消 %{name}"
+notify.failed:
+  en: "Failed: %{name}"
+  zh-CN: "失败：%{name}"
 
 # Settings
 settings.section.appearance:
@@ -785,3 +826,54 @@ error.close:
 error.copied:
   en: "Error copied"
   zh-CN: "错误信息已复制"
+error.failed:
+  en: "Something went wrong"
+  zh-CN: "操作失败"
+error.installed:
+  en: "Could not read installed apps"
+  zh-CN: "读取已安装应用失败"
+error.catalog:
+  en: "Could not read the package catalog"
+  zh-CN: "读取软件目录失败"
+error.buckets:
+  en: "Could not read buckets"
+  zh-CN: "读取 bucket 失败"
+error.settings:
+  en: "Could not read or save settings"
+  zh-CN: "读取或保存设置失败"
+error.cache:
+  en: "Could not clear the cache"
+  zh-CN: "清理缓存失败"
+error.export:
+  en: "Export failed"
+  zh-CN: "导出失败"
+error.picker:
+  en: "Could not open the file dialog"
+  zh-CN: "打开文件对话框失败"
+error.import:
+  en: "Import failed"
+  zh-CN: "导入失败"
+error.updateScoop:
+  en: "Could not update Scoop"
+  zh-CN: "更新 Scoop 失败"
+error.cleanup:
+  en: "Cleanup failed"
+  zh-CN: "清理失败"
+error.download:
+  en: "Download failed"
+  zh-CN: "下载失败"
+error.details:
+  en: "Could not read package details"
+  zh-CN: "读取包详情失败"
+error.install:
+  en: "Install failed"
+  zh-CN: "安装失败"
+error.uninstall:
+  en: "Uninstall failed"
+  zh-CN: "卸载失败"
+error.update:
+  en: "Update failed"
+  zh-CN: "更新失败"
+error.bucket:
+  en: "Bucket operation failed"
+  zh-CN: "Bucket 操作失败"

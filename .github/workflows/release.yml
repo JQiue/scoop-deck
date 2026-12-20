@@ -50,18 +50,10 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-
 
-      - name: Install Scoop
-        shell: pwsh
-        run: |
-          irm get.scoop.sh | iex
-          "$env:USERPROFILE\scoop\shims" | Out-File -FilePath $env:GITHUB_PATH -Append
-          scoop --version
-
       - name: Install nsh
-        shell: pwsh
-        run: |
-          scoop install nsh@0.10.1
-          nsh --version
+        uses: native-shell/setup-nsh@v1
+        with:
+          version: v0.10.1
 
       - name: Install nshm dependencies
         shell: pwsh

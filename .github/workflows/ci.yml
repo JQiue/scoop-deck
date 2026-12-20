@@ -31,28 +31,10 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - name: Cache nsh
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/nsh-0.10.1
-          key: nsh-0.10.1-windows-x86_64
-
       - name: Install nsh
-        shell: pwsh
-        run: |
-          $version = "0.10.1"
-          $root = "$env:RUNNER_TEMP\nsh-$version"
-          if (-not (Test-Path $root)) {
-            $zip = "$env:RUNNER_TEMP\nsh.zip"
-            Invoke-WebRequest "https://github.com/longbridge/nsh/releases/download/v$version/nsh-windows-x86_64.zip" -OutFile $zip
-            Expand-Archive $zip -DestinationPath $root -Force
-          }
-          $exe = Get-ChildItem $root -Recurse -Filter nsh.exe | Select-Object -First 1
-          if (-not $exe) {
-            throw "nsh.exe was not found in the downloaded archive."
-          }
-          $exe.Directory.FullName | Out-File -FilePath $env:GITHUB_PATH -Append
-          & $exe.FullName --version
+        uses: native-shell/setup-nsh@v1
+        with:
+          version: v0.10.1
 
       - name: Cache Cargo and nshm builds
         uses: actions/cache@v4

@@ -130,16 +130,49 @@ jobs:
             Set-Content -Path .nsh/out/scoop-deck.json -Encoding utf8
           Get-Content .nsh/out/scoop-deck.json
 
-      - name: Generate release notes
+      - name: Generate CHANGELOG.md
         shell: pwsh
-        run: ./.github/scripts/release-notes.ps1 -Tag "${{ github.ref_name }}" -Repository "${{ github.repository }}" -Output release-notes.md
+        run: |
+          $cliffVersion = "2.14.2"
+          $archive = Join-Path $env:RUNNER_TEMP "git-cliff.zip"
+          $dir = Join-Path $env:RUNNER_TEMP "git-cliff"
+          Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/orhun/git-cliff/releases/download/v$cliffVersion/git-cliff-$cliffVersion-x86_64-pc-windows-msvc.zip" -OutFile $archive
+          Expand-Archive -LiteralPath $archive -DestinationPath $dir -Force
+          $cliff = (Get-ChildItem -LiteralPath $dir -Recurse -Filter git-cliff.exe | Select-Object -First 1).FullName
+          # The tag already exists in this workflow, so ignore it while generating;
+          # otherwise git-cliff emits a duplicate, empty section for it.
+          & $cliff --tag $env:GITHUB_REF_NAME --ignore-tags $env:GITHUB_REF_NAME --output CHANGELOG.md
+          if ($LASTEXITCODE -ne 0) {
+            throw "git-cliff failed with exit code $LASTEXITCODE"
+          }
+          Get-Content CHANGELOG.md -TotalCount 15
 
-      - name: Publish the release
+      - name: Create the GitHub release
+        uses: taiki-e/create-gh-release-action@v1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          changelog: CHANGELOG.md
+
+      - name: Upload release assets
         uses: softprops/action-gh-release@v2
         with:
-          body_path: release-notes.md
           fail_on_unmatched_files: false
           files: |
             .nsh/out/*.zip
             .nsh/out/*-setup.exe
             .nsh/out/scoop-deck.json
+
+      - name: Commit CHANGELOG.md to main
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add CHANGELOG.md
+          if (git diff --cached --quiet) {
+            Write-Host "CHANGELOG.md is already up to date."
+            exit 0
+          }
+          git commit -m "chore(release): update changelog for $env:GITHUB_REF_NAME"
+          git fetch origin main
+          git rebase origin/main
+          git push origin HEAD:main

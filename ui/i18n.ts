@@ -1,5 +1,5 @@
-import { effect, signal, Storage } from "nsh";
 import { setLocale, t } from "nsh/i18n";
+import { signal, Storage } from "nsh";
 
 /** 语言选择：跟随系统，或固定中文/英文。 */
 export type LanguagePreference = "system" | "zh-CN" | "en";
@@ -18,6 +18,7 @@ export function languagePreference(): LanguagePreference {
 /** 切换语言：立即生效，并保存到本机。 */
 export function setLanguagePreference(value: LanguagePreference) {
   preference.set(value);
+  setLocale(value === "system" ? null : value);
   void Storage.setItem(LANGUAGE_KEY, value).catch(() => {
     // 存不下只影响下次启动的默认值。
   });
@@ -30,16 +31,13 @@ export function startLanguage() {
   }
 
   started = true;
-
-  effect(() => {
-    const value = preference();
-    setLocale(value === "system" ? null : value);
-  });
+  setLocale(null);
 
   void Storage.getItem(LANGUAGE_KEY)
     .then((saved) => {
       if (saved === "system" || saved === "zh-CN" || saved === "en") {
         preference.set(saved);
+        setLocale(saved === "system" ? null : saved);
       }
     })
     .catch(() => {

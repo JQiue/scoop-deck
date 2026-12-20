@@ -1,4 +1,4 @@
-import { Clipboard, computed, effect, Scroll, signal, Text, View } from "nsh";
+import { Clipboard, computed, Scroll, signal, Text, View } from "nsh";
 import { Button } from "./omarchy";
 import { useDeck } from "./deck";
 import { errorTitle, parseError } from "./errors";
@@ -10,7 +10,11 @@ import { t } from "./i18n";
  */
 export function ErrorToast() {
   const { error, notify } = useDeck();
-  const expanded = signal(false);
+  // 记的是“为哪条错误展开的”：错误一变就自动回到折叠态，不需要在 effect 里写信号。
+  const expandedFor = signal<string | null>(null);
+  const expanded = computed(
+    () => error() !== null && expandedFor() === error(),
+  );
   const parsed = computed(() => parseError(error() ?? ""));
   const title = computed(() => errorTitle(parsed().code));
   const detail = computed(() => parsed().detail);
@@ -29,13 +33,6 @@ export function ErrorToast() {
     const raw = detail();
 
     return label && raw ? `${label}\n${raw}` : label || raw;
-  });
-
-  // 新错误默认折叠成一行。
-  effect(() => {
-    if (error()) {
-      expanded.set(false);
-    }
   });
 
   return (
@@ -59,7 +56,10 @@ export function ErrorToast() {
             right: 0,
             bottom: 0,
           }}
-          onPress={() => error.set(null)}
+          onPress={() => {
+            expandedFor.set(null);
+            error.set(null);
+          }}
         />
         <View
           style={{
@@ -81,7 +81,7 @@ export function ErrorToast() {
               <View
                 style={{ cursor: "pointer" }}
                 class="w-full flex-row items-center gap-2"
-                onPress={() => expanded.set(true)}
+                onPress={() => expandedFor.set(error())}
               >
                 <Text
                   class="min-w-0 flex-1 text-sm text-destructive whitespace-normal"
@@ -128,13 +128,16 @@ export function ErrorToast() {
                   label={t("error.collapse")}
                   size="small"
                   variant="ghost"
-                  onPress={() => expanded.set(false)}
+                  onPress={() => expandedFor.set(null)}
                 />
                 <Button
                   label={t("error.close")}
                   size="small"
                   variant="ghost"
-                  onPress={() => error.set(null)}
+                  onPress={() => {
+                    expandedFor.set(null);
+                    error.set(null);
+                  }}
                 />
               </View>
             </If>

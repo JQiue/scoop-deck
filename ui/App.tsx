@@ -56,6 +56,7 @@ function App() {
 
   startLanguage();
   startTheme();
+  void deck.checkScoop();
 
   function selectTab(value: string) {
     const index = TAB_VALUES.indexOf(value as (typeof TAB_VALUES)[number]);
@@ -261,10 +262,6 @@ function App() {
       ],
       onClick: showMainWindow,
     });
-  });
-
-  effect(() => {
-    void deck.checkScoop();
   });
 
   return (

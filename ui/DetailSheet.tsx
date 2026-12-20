@@ -1,4 +1,4 @@
-import { effect, signal, Text, View } from "nsh";
+import { computed, signal, Text, View } from "nsh";
 import { Button, Collapsible, IconButton, Link, Sheet, Tooltip } from "./omarchy";
 import { CELL, formatBytes } from "./ui";
 import { useDeck } from "./deck";
@@ -39,13 +39,11 @@ export function DetailSheet() {
     updateFromDetails,
     uninstallApp,
   } = useDeck();
-  const moreOpen = signal(false);
-
-  // 换一个包时收起“Manifest 详情”。
-  effect(() => {
-    detailName();
-    moreOpen.set(false);
-  });
+  // 记的是“为哪个包展开的”：换包时自动收起，不需要在 effect 里写信号。
+  const moreOpenFor = signal<string | null>(null);
+  const moreOpen = computed(
+    () => detailName() !== null && moreOpenFor() === detailName(),
+  );
 
   return (
     <If when={detailOpen()}>
@@ -149,7 +147,9 @@ export function DetailSheet() {
                 <Collapsible
                   title={t("detail.more")}
                   open={moreOpen()}
-                  onOpenChange={(event) => moreOpen.set(event.open)}
+                  onOpenChange={(event) =>
+                    moreOpenFor.set(event.open ? detailName() : null)
+                  }
                 >
                   <View class="gap-1">
                     <If when={data().homepage !== ""}>

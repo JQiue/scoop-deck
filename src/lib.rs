@@ -116,7 +116,7 @@ fn native(registry: &mut Registry) {
 }
 
 /// 一个已安装的包。
-#[derive(Debug, Clone, Default, JsObject)]
+#[derive(Debug, Clone, Default, JsObject, Serialize, Deserialize)]
 pub struct ScoopApp {
     /// 包名。
     pub name: String,
@@ -294,9 +294,20 @@ pub struct ScoopDetails {
 pub struct Scoop;
 #[module]
 impl Scoop {
-    /// 已安装的包，按名称（不区分大小写）排序。
+    /// 已安装的包，按名称（不区分大小写）排序；成功后写入本机快照供下次启动秒开。
     pub async fn installed() -> Result<Vec<ScoopApp>, String> {
-        blocking_coded("installed", Self::get_installed_app).await
+        blocking_coded("installed", || {
+            let apps = Self::get_installed_app()?;
+            Self::write_installed_cache(&apps);
+            Ok(apps)
+        })
+        .await
+    }
+
+    /// 上次成功读取的已安装列表快照；没有缓存或缓存损坏时返回 `None`。
+    /// 只用于启动时先展示列表，随后仍由 `installed()` 做完整刷新。
+    pub async fn installed_cached() -> Option<Vec<ScoopApp>> {
+        blocking(Self::read_installed_cache).await.ok().flatten()
     }
 
     /// 本地 bucket 里所有可安装的包，按名称（不区分大小写）排序；扫描时逐 bucket 报告进度。
@@ -744,67 +755,111 @@ impl Scoop {
     }
 
     /// 单个包清单坏了只跳过它，不让整个列表失败。
+    /// 每个应用读取当前清单、安装信息和对应 bucket 的最新版本；全部应用并行读取。
     fn get_installed_app() -> Result<Vec<ScoopApp>, String> {
         let config = Self::get_scoop_config()?;
         let apps_dir = config.root_path.join("apps");
         let entries = fs::read_dir(&apps_dir)
             .map_err(|error| format!("读取 {} 失败：{error}", apps_dir.display()))?;
 
+        let entries: Vec<(String, PathBuf)> = entries
+            .flatten()
+            .filter_map(|entry| {
+                let path = entry.path();
+
+                if !path.is_dir() {
+                    return None;
+                }
+
+                let name = entry.file_name().to_string_lossy().to_string();
+
+                (name != "scoop").then_some((name, path))
+            })
+            .collect();
+
+        if entries.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let workers = std::thread::available_parallelism()
+            .map(|count| count.get())
+            .unwrap_or(4)
+            .clamp(1, 8)
+            .min(entries.len());
+        let mut chunks: Vec<Vec<(String, PathBuf)>> = (0..workers).map(|_| Vec::new()).collect();
+
+        for (index, entry) in entries.into_iter().enumerate() {
+            chunks[index % workers].push(entry);
+        }
+
+        let root_path = &config.root_path;
         let mut apps = Vec::new();
 
-        for entry in entries.flatten() {
-            let app_path = entry.path();
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = chunks
+                .into_iter()
+                .filter(|chunk| !chunk.is_empty())
+                .map(|chunk| {
+                    scope.spawn(move || {
+                        let mut out = Vec::new();
 
-            if !app_path.is_dir() {
-                continue;
+                        for (name, path) in chunk {
+                            if let Some(app) = Self::installed_app_at(&name, &path, root_path) {
+                                out.push(app);
+                            }
+                        }
+
+                        out
+                    })
+                })
+                .collect();
+
+            for handle in handles {
+                if let Ok(mut list) = handle.join() {
+                    apps.append(&mut list);
+                }
             }
-
-            let name = entry.file_name().to_string_lossy().to_string();
-
-            if name == "scoop" {
-                continue;
-            }
-
-            // 只有带 current 的才算装好（旧版本目录会被跳过）
-            let current = app_path.join("current");
-
-            if !current.exists() {
-                continue;
-            }
-
-            let Some(manifest) = Self::read_manifest_in(&current) else {
-                continue;
-            };
-
-            let install = Self::read_install_in(&current);
-            let bucket = install.bucket.unwrap_or_default();
-            let url = install.url.unwrap_or_default();
-            // 普通安装用 bucket；URL 清单安装没有 bucket，用清单地址作为来源。
-            let source = if bucket.trim().is_empty() {
-                url
-            } else {
-                bucket
-            };
-
-            let latest_version = if Self::is_http_url(&source) {
-                Self::latest_version_from_url(&source)
-            } else if !source.trim().is_empty() {
-                Self::get_app_latest_version(&name, &source, &config.root_path).ok()
-            } else {
-                None
-            };
-
-            apps.push(ScoopApp {
-                name,
-                installed_version: manifest.version.unwrap_or_default(),
-                latest_version,
-                description: manifest.description.unwrap_or_default(),
-                bucket: source,
-            });
-        }
+        });
 
         apps.sort_by_key(|app| app.name.to_lowercase());
         Ok(apps)
+    }
+
+    /// 读取一个已安装应用的当前清单、安装信息与 bucket 里的最新版本。
+    fn installed_app_at(name: &str, app_path: &Path, root_path: &Path) -> Option<ScoopApp> {
+        // 只有带 current 的才算装好（旧版本目录会被跳过）
+        let current = app_path.join("current");
+
+        if !current.exists() {
+            return None;
+        }
+
+        let manifest = Self::read_manifest_in(&current)?;
+        let install = Self::read_install_in(&current);
+        let bucket = install.bucket.unwrap_or_default();
+        let url = install.url.unwrap_or_default();
+        // 普通安装用 bucket；URL 清单安装没有 bucket，用清单地址作为来源。
+        let source = if bucket.trim().is_empty() {
+            url
+        } else {
+            bucket
+        };
+
+        let latest_version = if Self::is_http_url(&source) {
+            Self::latest_version_from_url(&source)
+        } else if !source.trim().is_empty() {
+            Self::get_app_latest_version(name, &source, root_path).ok()
+        } else {
+            None
+        };
+
+        Some(ScoopApp {
+            name: name.to_string(),
+            installed_version: manifest.version.unwrap_or_default(),
+            latest_version,
+            description: manifest.description.unwrap_or_default(),
+            bucket: source,
+        })
     }
 
     /// `<root_path>/buckets/<bucket>/bucket/<app>.json`
@@ -1066,6 +1121,44 @@ impl Scoop {
         }
     }
 
+    fn installed_cache_path() -> Option<PathBuf> {
+        let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)?;
+        Some(base.join("ScoopDeck").join("installed.json"))
+    }
+
+    fn read_installed_cache() -> Option<Vec<ScoopApp>> {
+        let path = Self::installed_cache_path()?;
+        let cache: InstalledCache = Self::read_json(&path).ok()?;
+        Some(cache.apps)
+    }
+
+    /// 启动时先展示的快照；先写临时文件再替换，避免中途退出留下半个文件。
+    fn write_installed_cache(apps: &[ScoopApp]) {
+        let Some(path) = Self::installed_cache_path() else {
+            return;
+        };
+
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+
+        let Ok(text) = serde_json::to_string(&InstalledCache {
+            apps: apps.to_vec(),
+        }) else {
+            return;
+        };
+        let temp = path.with_extension("json.tmp");
+
+        if fs::write(&temp, text).is_err() {
+            return;
+        }
+
+        if fs::rename(&temp, &path).is_err() {
+            let _ = fs::copy(&temp, &path);
+            let _ = fs::remove_file(&temp);
+        }
+    }
+
     fn catalog_cache_path() -> Option<PathBuf> {
         let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)?;
         Some(base.join("ScoopDeck").join("catalog.json"))
@@ -1227,6 +1320,12 @@ fn scoop_root_from_config(config: Option<&serde_json::Value>, home: &Path) -> Pa
 struct CatalogCache {
     signature: String,
     apps: Vec<ScoopCatalogApp>,
+}
+
+/// 已安装列表的本机快照；只用于启动时先展示，随后总会刷新。
+#[derive(Debug, Default, Deserialize, Serialize)]
+struct InstalledCache {
+    apps: Vec<ScoopApp>,
 }
 
 #[derive(Debug, Default, Deserialize)]

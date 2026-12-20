@@ -10,6 +10,7 @@ const MATCH_HINT = /^(匹配 \d+ 个|\d+ matches)/;
 let uninstalled = 0;
 const NATIVE = {
   "Scoop.available": () => true,
+  "Scoop.installedCached": () => null,
   "Scoop.installed": () => [
     {
       name: "git",

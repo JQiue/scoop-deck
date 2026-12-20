@@ -76,7 +76,7 @@ Windows SmartScreen 可能提示风险；确认 hash 一致后再继续。
 
 ## 工作原理与数据文件
 
-- **已安装列表**：读取 `<Scoop Root>\apps\<app>\current` 下新旧两套清单文件。最新版本来自 bucket 清单；通过 URL 清单安装的包优先请求远端清单，失败时退回本机清单。
+- **已安装列表**：并行读取 `<Scoop Root>\apps\<app>\current` 下新旧两套清单文件。最新版本来自 bucket 清单；通过 URL 清单安装的包优先请求远端清单，失败时退回本机清单。上次结果快照缓存在 `installed.json`，启动时先立即展示，再在后台刷新。
 - **清单缓存**：扫描所有 bucket 的清单，按 git `HEAD` 缓存；非 git bucket 使用目录修改时间。
 - **预下载**：按目标架构选出下载地址，用 Scoop 的缓存文件名规则写入缓存：`<app>#<version>#<sha256(原始 url，包含片段)[0..7]><ext>`。先写 `<name>.download`，清单提供 hash 时先校验，再改名，最后交给 Scoop 安装或更新。任一步失败时，改由 Scoop 自己下载。
 - **进度**：解析重定向后的 Scoop 输出，取得下载总量以及校验、解压、收尾阶段，同时观察缓存文件增长。
@@ -89,6 +89,7 @@ Windows SmartScreen 可能提示风险；确认 hash 一致后再继续。
 | `%USERPROFILE%\.config\scoop\config.json` | Scoop 配置。 |
 | `%LOCALAPPDATA%\ScoopDeck\settings.json` | ScoopDeck 设置。 |
 | `%LOCALAPPDATA%\ScoopDeck\catalog.json` | 包清单缓存。 |
+| `%LOCALAPPDATA%\ScoopDeck\installed.json` | 上次已安装列表快照，启动时先展示再后台刷新。 |
 | `%APPDATA%\io.github.jqiue.scoopdeck\storage.json` | 界面状态：窗口位置、主题、语言。 |
 | `<Scoop Root>\cache\` | Scoop 下载缓存，通常为 `%USERPROFILE%\scoop\cache`。 |
 

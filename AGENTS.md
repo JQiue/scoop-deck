@@ -86,6 +86,7 @@ Windows-only Scoop package manager UI. TSX (nsh) for the UI, Rust for anything t
 - Cancel only during `preparing`/`downloading`/`waiting`; never kill Scoop in `verifying`/`extracting`/`finalizing`. Uninstall has no cancel.
 - `cleanup_partial` removes incomplete version dirs and `.download` files, never the `current` target.
 - Catalog cache: `%LOCALAPPDATA%\ScoopDeck\catalog.json`, keyed by bucket git HEAD; delete to force a rescan.
+- Installed startup snapshot: `%LOCALAPPDATA%\ScoopDeck\installed.json`, written after each successful `installed()`; `installedCached()` is only a first-paint cache and the UI always refreshes with `installed()`. `get_installed_app` scans apps in parallel (up to 8 threads); URL-installed apps still fetch their remote manifest during the refresh. A missing/corrupt snapshot just falls back to the normal loading text.
 - Scoop behavior source of truth: `%USERPROFILE%\scoop\apps\scoop\current\lib\*.ps1`.
 
 ## Conventions

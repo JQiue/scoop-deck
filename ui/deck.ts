@@ -102,14 +102,22 @@ export function createDeck() {
   // 增删 bucket 会改变可安装包清单；重扫要读几千个 manifest，所以只在需要时做。
   let catalogChanged = false;
 
+  // 启动时先读上次的已安装快照，列表立即出现；随后照常完整刷新。
+  let installedCacheChecked = false;
+  let installedSnapshotShown = false;
+
   async function loadInstalled() {
     if (scoopAvailable() !== true) {
       return;
     }
 
-    loadingApps.set(true);
+    if (!installedSnapshotShown) {
+      loadingApps.set(true);
+    }
+
     try {
       apps.set(await Scoop.installed());
+      installedSnapshotShown = true;
     } catch (cause) {
       error.set(String(cause));
     } finally {
@@ -168,12 +176,30 @@ export function createDeck() {
   async function checkScoop() {
     scoopAvailable.set(null);
 
+    // 先并行读快照和可用性；Scoop 可用时在挂载列表前把快照放进 apps，
+    // 这样首帧直接是已安装列表，不出现“正在读取已安装的应用”。
+    const cached = !installedCacheChecked
+      ? Promise.resolve()
+          .then(() => Scoop.installedCached())
+          .catch(() => null)
+      : Promise.resolve(null);
     let available = false;
 
     try {
       available = await Scoop.available();
     } catch {
       available = false;
+    }
+
+    if (available) {
+      const snapshot = await cached;
+      installedCacheChecked = true;
+
+      if (Array.isArray(snapshot) && apps().length === 0) {
+        installedSnapshotShown = true;
+        apps.set(snapshot);
+        loadingApps.set(false);
+      }
     }
 
     scoopAvailable.set(available);

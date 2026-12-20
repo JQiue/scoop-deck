@@ -76,7 +76,7 @@ Windows SmartScreen may warn; continue only after the hash matches.
 
 ## How It Works and Data Files
 
-- **Installed list**: reads the manifests under `<Scoop Root>\apps\<app>\current` using both the new and legacy filename pairs. Latest versions come from bucket manifests; URL-installed apps try the remote manifest first and fall back to the local one.
+- **Installed list**: reads the manifests under `<Scoop Root>\apps\<app>\current` using both the new and legacy filename pairs, in parallel per app. Latest versions come from bucket manifests; URL-installed apps try the remote manifest first and fall back to the local one. The last snapshot is cached in `installed.json` and shown immediately at startup while the list refreshes in the background.
 - **Catalog cache**: scans every bucket's manifests and caches the result by git `HEAD`, or by directory modification time for non-git buckets.
 - **Prefetch**: resolves the download URL for the target architecture and writes into Scoop's cache using its exact filename rule, `<app>#<version>#<sha256(raw url with fragment)[0..7]><ext>`. It writes `<name>.download`, verifies the manifest hash when available, renames the file, then lets Scoop install or update the package. If any step fails, Scoop downloads the file itself.
 - **Progress**: parses redirected Scoop output for the download total and the Verifying, Extracting, and Finalizing stages while watching the cache file grow.
@@ -89,6 +89,7 @@ Windows SmartScreen may warn; continue only after the hash matches.
 | `%USERPROFILE%\.config\scoop\config.json` | Scoop configuration. |
 | `%LOCALAPPDATA%\ScoopDeck\settings.json` | ScoopDeck settings. |
 | `%LOCALAPPDATA%\ScoopDeck\catalog.json` | Cached package catalog. |
+| `%LOCALAPPDATA%\ScoopDeck\installed.json` | Last installed-apps snapshot shown instantly at startup while refreshing. |
 | `%APPDATA%\io.github.jqiue.scoopdeck\storage.json` | UI state: window placement, theme, and language. |
 | `<Scoop Root>\cache\` | Scoop download cache, usually `%USERPROFILE%\scoop\cache`. |
 

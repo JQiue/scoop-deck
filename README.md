@@ -7,7 +7,7 @@ English | [简体中文](./README.zh-CN.md)
 ![GitHub commit activity](https://img.shields.io/github/commit-activity/t/JQiue/scoop-deck)
 ![GitHub Downloads (all assets, all releases)](https://img.shields.io/github/downloads/JQiue/scoop-deck/total)
 ![GitHub License](https://img.shields.io/github/license/JQiue/scoop-deck)
-![Code Lines](https://img.shields.io/endpoint?url=https://ghloc.vercel.app/api/JQiue/scoop-deck/badge?filter=(\.rs|\.tsx?)$)
+![Code Lines](https://img.shields.io/endpoint?url=https://ghloc.vercel.app/api/JQiue/scoop-deck/badge)
 
 A native Windows desktop GUI for the [Scoop](https://scoop.sh) package manager. The interface is built with TSX, nsh, and nsh-omarchy components; Rust reads and writes Scoop's manifests, cache, and configuration, while `scoop` performs the actual installs, updates, and uninstalls.
 

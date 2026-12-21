@@ -7,7 +7,7 @@
 ![GitHub commit activity](https://img.shields.io/github/commit-activity/t/JQiue/scoop-deck)
 ![GitHub Downloads (all assets, all releases)](https://img.shields.io/github/downloads/JQiue/scoop-deck/total)
 ![GitHub License](https://img.shields.io/github/license/JQiue/scoop-deck)
-![Code Lines](https://img.shields.io/endpoint?url=https://ghloc.vercel.app/api/JQiue/scoop-deck/badge?filter=(\.rs|\.tsx?)$)
+![Code Lines](https://img.shields.io/endpoint?url=https://ghloc.vercel.app/api/JQiue/scoop-deck/badge)
 
 Windows 上的 [Scoop](https://scoop.sh) 图形界面。界面用 TSX、nsh 和 nsh-omarchy 组件编写；Rust 负责读写 Scoop 的清单、缓存和配置，实际的安装、更新与卸载交给 `scoop`。
 

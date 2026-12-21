@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.3.1](https://github.com/JQiue/scoop-deck/compare/v0.3.0..v0.3.1) - 2026-12-20
+## [0.3.1](https://github.com/JQiue/scoop-deck/compare/v0.3.0..v0.3.1) - 2026-12-21
 
 ### 🐛 Bug Fixes
 
